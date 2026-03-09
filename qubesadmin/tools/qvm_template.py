@@ -1307,7 +1307,7 @@ def install(
                                  override_existing, failed=True)
                 raise
 
-            app.domains.refresh_cache(force=True)
+            app.domains.refresh_cache()
             tpl = app.domains[vm_name]
 
             # the name of the template it came from, like a clone would have
