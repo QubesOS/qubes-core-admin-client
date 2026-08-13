@@ -38,7 +38,7 @@ import qubesadmin.utils
 
 def prepare_table(vd_list, full=False):
     """ Converts a list of :py:class:`VolumeData` objects to a list of tupples
-        for the :py:func:`qubes.tools.print_table`.
+        for the :py:func:`qubesadmin.tools.print_table`.
 
         If :program:`qvm-volume` is running in a TTY, it will ommit duplicate
         data.
