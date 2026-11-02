@@ -42,6 +42,7 @@ import qubesadmin.base
 import qubesadmin.exc
 import qubesadmin.label
 import qubesadmin.storage
+import qubesadmin.tags
 import qubesadmin.utils
 import qubesadmin.vm
 from qubesadmin.label import Label
@@ -570,13 +571,7 @@ class QubesBase(qubesadmin.base.PropertyHolder):
                         raise
 
             for tag in src_vm.tags:
-                if tag.startswith("created-by-"):
-                    continue
-                if tag.startswith("guivm-"):
-                    continue
-                if tag.startswith("audiovm-"):
-                    continue
-                if tag.startswith("relayvm-"):
+                if tag.startswith(qubesadmin.tags.AUTO_TAG_PREFIXES):
                     continue
                 try:
                     dst_vm.tags.add(tag)

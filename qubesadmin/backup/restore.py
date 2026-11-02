@@ -53,6 +53,7 @@ import qubesadmin
 import qubesadmin.vm
 import qubesadmin.exc
 import qubesadmin.app
+import qubesadmin.tags
 from qubesadmin.app import QubesBase
 from qubesadmin.backup import BackupVM
 from qubesadmin.backup.core2 import Core2Qubes
@@ -2168,13 +2169,7 @@ class BackupRestore:
                         vm.name, feature, value, err)
 
             for tag in vm.tags:
-                if tag.startswith("created-by-"):
-                    continue
-                if tag.startswith("guivm-"):
-                    continue
-                if tag.startswith("audiovm-"):
-                    continue
-                if tag.startswith("relayvm-"):
+                if tag.startswith(qubesadmin.tags.AUTO_TAG_PREFIXES):
                     continue
                 try:
                     new_vm.tags.add(tag)

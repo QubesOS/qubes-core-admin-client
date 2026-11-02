@@ -26,6 +26,10 @@ import typing
 if typing.TYPE_CHECKING:
     from qubesadmin.vm import QubesVM
 
+# Prefixes of tags that qubesd sets on its own from related properties.
+# Skipped by clone and backup.
+AUTO_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
+
 
 class Tags:
     '''Manager of the tags.
