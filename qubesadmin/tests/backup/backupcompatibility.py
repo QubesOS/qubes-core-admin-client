@@ -653,7 +653,8 @@ parsed_qubes_xml_v4 = {
                 'maxmem': '4000',
                 'memory': '400'},
             'devices': {},
-            'tags': {'tag1', 'tag2'},
+            'tags': {'tag1', 'tag2', 'guivm-sys-gui', 'audiovm-sys-audio',
+                     'relayvm-sys-relay'},
             'features': {'service.meminfo-writer': '1'},
             'template': 'fedora-25',
             'backup_path': 'appvms/test-work',
@@ -1500,7 +1501,9 @@ class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
                     str(value).encode())] = b'0\0'
 
             for tag in vm['tags']:
-                if not tag.startswith('created-by-'):
+                # tags managed by qubesd are not restored
+                if not tag.startswith(('created-by-', 'guivm-', 'audiovm-',
+                                       'relayvm-')):
                     self.app.expected_calls[
                         (name, 'admin.vm.tag.Set', tag, None)] = b'0\0'
 

@@ -862,6 +862,28 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
             self.app.clone_vm('test-vm', 'new-name')
         self.assertAllCalled()
 
+    def test_046_clone_skip_auto_tags(self):
+        """Cloning a qube does not copy tags that qubesd sets itself."""
+        self.clone_setup_common_calls('test-vm', 'new-name')
+        # tags managed by qubesd must not be copied; only tag1 and tag2
+        # have an admin.vm.tag.Set call allowed
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.tag.List', None, None)] = \
+            b'0\0tag1\ncreated-by-dom0\nguivm-sys-gui\n' \
+            b'audiovm-sys-audio\nrelayvm-sys-relay\ntag2\n'
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00new-name class=AppVM state=Halted\n' \
+            b'test-vm class=AppVM state=Halted\n' \
+            b'test-template class=TemplateVM state=Halted\n' \
+            b'test-net class=AppVM state=Halted\n'
+        self.app.expected_calls[
+            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
+            'test-template', b'name=new-name label=red')] = b'0\x00'
+        new_vm = self.app.clone_vm('test-vm', 'new-name')
+        self.assertEqual(new_vm.name, 'new-name')
+        self.assertAllCalled()
+
     def test_050_automatic_reset_cache(self):
         self.app.cache_enabled = True
         dispatcher = qubesadmin.events.EventsDispatcher(self.app)
