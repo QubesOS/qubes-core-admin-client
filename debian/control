@@ -46,7 +46,6 @@ Package: python3-qubesadmin
 Architecture: all
 Depends:
  hwdata,
- python3-docutils,
  python3-lxml,
  python3-qubesdb,
  python3-rpm,
