@@ -4,11 +4,6 @@ extension-pkg-whitelist=lxml.etree
 
 [MESSAGES CONTROL]
 # abstract-class-little-used: see http://www.logilab.org/ticket/111138
-# disabled to keep python2 compat:
-#  - useless-object-inheritance
-#  - consider-using-set-comprehension
-#  - consider-using-dict-comprehension
-#  - not-an-iterable
 disable=
   raising-format-tuple,
   raise-missing-from,
@@ -18,12 +13,8 @@ disable=
   fixme,
   too-few-public-methods,
   locally-disabled,
-  useless-object-inheritance,
-  consider-using-set-comprehension,
-  consider-using-dict-comprehension,
   consider-using-f-string,
-  superfluous-parens,
-  not-an-iterable
+  superfluous-parens
 
 [REPORTS]
 
