@@ -9,7 +9,6 @@ Build-Depends:
  python3-setuptools,
  python3-sphinx,
  python3-docutils,
- python3-dbus,
  python3-lxml,
  python3-tqdm,
  python3-yaml,

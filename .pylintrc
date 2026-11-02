@@ -34,9 +34,6 @@ output-format=colorized
 #files-output=no
 reports=yes
 
-[TYPECHECK]
-ignored-classes=dbus,SystemBus,SessionBus
-
 [BASIC]
 
 # List of builtins function names that should not be used, separated by a comma
