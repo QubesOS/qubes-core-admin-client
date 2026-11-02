@@ -28,11 +28,7 @@ import signal
 import sys
 import yaml
 
-try:
-    import qubesadmin.events
-    have_events = True
-except ImportError:
-    have_events = False
+import qubesadmin.events
 import qubesadmin.tools
 from qubesadmin.exc import QubesException, QubesDaemonAccessError
 
@@ -209,13 +205,11 @@ def main(args=None, app=None):
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-    if have_events:
-        # pylint: disable=no-member
-        events_dispatcher = qubesadmin.events.EventsDispatcher(args.app)
-        events_dispatcher.add_handler('backup-progress',
-            functools.partial(print_progress, profile_name))
-        events_task = asyncio.ensure_future(
-            events_dispatcher.listen_for_events())
+    events_dispatcher = qubesadmin.events.EventsDispatcher(args.app)
+    events_dispatcher.add_handler('backup-progress',
+        functools.partial(print_progress, profile_name))
+    events_task = asyncio.ensure_future(
+        events_dispatcher.listen_for_events())
     loop.add_signal_handler(signal.SIGINT,
         args.app.qubesd_call, 'dom0', 'admin.backup.Cancel', profile_name)
     try:
@@ -225,12 +219,11 @@ def main(args=None, app=None):
         print('\nBackup error: {}'.format(err), file=sys.stderr)
         return 1
     finally:
-        if have_events:
-            events_task.cancel()
-            try:
-                loop.run_until_complete(events_task)
-            except asyncio.CancelledError:
-                pass
+        events_task.cancel()
+        try:
+            loop.run_until_complete(events_task)
+        except asyncio.CancelledError:
+            pass
         loop.close()
         if args.profile is None and not args.save_profile:
             os.unlink(profile_path)

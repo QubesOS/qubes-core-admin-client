@@ -179,20 +179,17 @@ class TC_00_qvm_backup(qubesadmin.tests.QubesTestCase):
         self.app.expected_calls[('dom0', 'admin.Events', None,
                 None)] = \
             b'0\0'
-        try:
-            mock_events = mock.AsyncMock()
-            patch = mock.patch(
-                'qubesadmin.events.EventsDispatcher._get_events_reader',
-                mock_events)
-            patch.start()
-            self.addCleanup(patch.stop)
-            mock_events.side_effect = qubesadmin.tests.tools.MockEventsReader([
-                b'1\0\0connection-established\0\0',
-                b'1\0\0backup-progress\0backup_profile\0test-profile\0'
-                b'progress\x000.25\0\0',
-                ])
-        except ImportError:
-            pass
+        mock_events = mock.AsyncMock()
+        patch = mock.patch(
+            'qubesadmin.events.EventsDispatcher._get_events_reader',
+            mock_events)
+        patch.start()
+        self.addCleanup(patch.stop)
+        mock_events.side_effect = qubesadmin.tests.tools.MockEventsReader([
+            b'1\0\0connection-established\0\0',
+            b'1\0\0backup-progress\0backup_profile\0test-profile\0'
+            b'progress\x000.25\0\0',
+            ])
 
         qvm_backup.main(['--profile', 'test-profile'],
             app=self.app)
