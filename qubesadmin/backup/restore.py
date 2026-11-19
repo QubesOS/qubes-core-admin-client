@@ -87,12 +87,8 @@ KNOWN_CRYPTO_ALGORITHMS = []
 KNOWN_HMAC_ALGORITHMS = []
 # Maximum size of error message get from process stderr (including VM process)
 MAX_STDERR_BYTES = 1024
-# header + qubes.xml max size
-HEADER_QUBES_XML_MAX_SIZE = 1024 * 1024
 # hmac file max size - regardless of backup format version!
 HMAC_MAX_SIZE = 4096
-
-BLKSIZE = 512
 
 _re_alphanum = re.compile(r'^[A-Za-z0-9-]*$')
 _tar_msg_re = re.compile(r".*#[0-9].*restore_pipe")
@@ -260,19 +256,6 @@ class BackupHeader:
             raise QubesException(
                 "Unsupported backup version {}".format(self.version))
 
-    def save(self, filename: str) -> None:
-        '''Save backup header into a file'''
-        with open(filename, "w", encoding='utf-8') as f_header:
-            # make sure 'version' is the first key
-            f_header.write('version={}\n'.format(self.version))
-            for key, header in self.known_headers.items():
-                if key == 'version':
-                    continue
-                attr = header.field
-                if getattr(self, attr) is None:
-                    continue
-                f_header.write("{!s}={!s}\n".format(key, getattr(self, attr)))
-
 def launch_proc_with_pty(args: list[str], stdin: int | None=None,
                          stdout: int | None=None, stderr: int | None=None,
                          echo: bool=True) -> tuple[Popen, FileIO]:
@@ -415,8 +398,6 @@ class ExtractWorker3(Process):
         self.crypto_algorithm = crypto_algorithm
         #: only verify integrity, don't extract anything
         self.verify_only = verify_only
-        #: progress
-        self.blocks_backedup = 0
         #: inner tar layer extraction (subprocess.Popen instance)
         self.tar2_process: Popen | None = None
         #: current inner tar archive name
@@ -1822,7 +1803,6 @@ class BackupRestore:
             'netvm', 'label']
 
         # First calculate the maximum width of each field we want to display
-        total_width = 0
         for field in fields_to_display:
             fields[field]['max_width'] = len(field)
             for vm_info in restore_info.values():
@@ -1831,7 +1811,6 @@ class BackupRestore:
                     field_len = len(str(fields[field]["func"](vm_info.vm)))
                     if field_len > fields[field]['max_width']:
                         fields[field]['max_width'] = field_len
-            total_width += fields[field]['max_width']
 
         summary = ""
         summary += "The following VMs are included in the backup:\n"
