@@ -861,9 +861,6 @@ class BackupRestoreOptions:
         #: set template to default if the one referenced in backup do not
         # exists on the host
         self.use_default_template = True
-        #: use default kernel if the one referenced in backup do not exists
-        # on the host
-        self.use_default_kernel = True
         #: restore dom0 home
         self.dom0_home = True
         #: restore dom0 home even if username is different
@@ -900,8 +897,6 @@ class BackupRestore:
         MISSING_NETVM = object()
         #: TemplateVM used by the VM does not exists on the host
         MISSING_TEMPLATE = object()
-        #: Kernel used by the VM does not exists on the host
-        MISSING_KERNEL = object()
 
         def __init__(self, vm: QubesVM):
             assert isinstance(vm, BackupVM)
