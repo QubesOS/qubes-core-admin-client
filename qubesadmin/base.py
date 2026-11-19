@@ -56,7 +56,6 @@ class PropertyHolder:
         self._method_prefix = method_prefix
         self._method_dest = method_dest
         self._properties: list[str] | None = None
-        self._properties_help = None
         # the cache is maintained by EventsDispatcher(),
         # through helper functions in QubesBase()
         self._properties_cache = {}

@@ -419,7 +419,6 @@ class Firewall:
     def __init__(self, vm: QubesVM):
         self.vm = vm
         self._rules: list[Rule] = []
-        self._policy = None
         self._loaded = False
 
     def load_rules(self) -> None:
