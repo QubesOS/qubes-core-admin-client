@@ -28,12 +28,10 @@ import logging
 import sys
 
 FORMAT_CONSOLE = '%(name)s: %(message)s'
-FORMAT_LOG = '%(asctime)s %(message)s'
 FORMAT_DEBUG = '%(asctime)s ' \
     '[%(processName)s %(module)s.%(funcName)s:%(lineno)d] %(name)s: %(message)s'
 
 formatter_console = logging.Formatter(FORMAT_CONSOLE)
-formatter_log = logging.Formatter(FORMAT_LOG)
 formatter_debug = logging.Formatter(FORMAT_DEBUG)
 
 
