@@ -143,6 +143,8 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.assertAllCalled()
 
     def test_022_attach_force_detaches_the_current_holder(self):
+        self.app._deviceclass_properties_cache = {
+            'test': {'exclusive': 'True'}}
         self.app.expected_calls[
             ('test-vm2', 'admin.vm.device.test.Available', None, None)] = [
                 b"0\0dev1 attachment='test-vm3'\n",
@@ -178,15 +180,10 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.assertAllCalled()
 
     def test_024_attach_force_does_not_detach_from_the_target(self):
-        # already where this attach wants it, nothing happens
+        # already where this attach wants it, nothing to do
         self.app.expected_calls[
             ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
             b"0\0dev1 attachment='test-vm'\n"
-        self.app.expected_calls[
-            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
-             b"device_id='*' port_id='dev1' devclass='test' "
-             b"backend_domain='test-vm2' mode='manual' "
-             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
 
         assign = DeviceAssignment.new(
             self.app.domains['test-vm2'], 'dev1', devclass='test')
@@ -235,7 +232,46 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.vm.devices['test'].attach(assign)
         self.assertAllCalled()
 
-    def test_024_attach_manual_not_supported(self):
+    def test_028_attach_force_keeps_the_holder_of_shared_class(self):
+        # a shared class can be attached to many qubes at once
+        self.app._deviceclass_properties_cache = {
+            'test': {'exclusive': 'False'}}
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 attachment='test-vm3'\n"
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        # no Detach call is expected
+        self.assertAllCalled()
+
+    def test_029_attach_force_detaches_the_holder_of_unknown_class(self):
+        self.app._deviceclass_properties_cache = {'test': {}}
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = [
+                b"0\0dev1 attachment='test-vm3'\n",
+                b"0\0dev1\n"]
+        self.app.expected_calls[
+            ('test-vm3', 'admin.vm.device.test.Detach',
+             'test-vm2+dev1+_', None)] = b'0\0'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        self.assertAllCalled()
+
+    def test_030_attach_manual_not_supported(self):
         self.app._deviceclass_properties_cache = {
             'test': {'assignment_modes': 'required'}}
         assign = DeviceAssignment.new(
@@ -245,7 +281,7 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
             self.vm.devices['test'].attach(assign)
         self.assertIn('cannot be attached manually', str(exc.exception))
 
-    def test_030_detach(self):
+    def test_031_detach(self):
         self.app.expected_calls[
             ('test-vm', 'admin.vm.device.test.Detach', 'test-vm2+dev1+_',
              None)] = b'0\0'
@@ -457,12 +493,13 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.app._deviceclass_properties_cache = None
         self.app.expected_calls[
             ('dom0', 'admin.deviceclass.List', 'details', None)] = (
-            b'0\x00pci assignment_modes=required\n'
+            b'0\x00pci assignment_modes=required exclusive=True\n'
             b'block assignment_modes=ask-to-attach,auto-attach,required\n'
             b'usb assignment_modes=ask-to-attach,auto-attach\n')
         props = self.app.deviceclass_properties()
         self.assertEqual(
-            props['pci'], {'assignment_modes': 'required'})
+            props['pci'],
+            {'assignment_modes': 'required', 'exclusive': 'True'})
         self.assertEqual(
             props['usb'],
             {'assignment_modes': 'ask-to-attach,auto-attach'})

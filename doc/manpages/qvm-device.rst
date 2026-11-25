@@ -96,11 +96,12 @@ The *DEVICE_ID* equals to `*` is ignored.
 .. option:: --force, -f
 
    Attach, even if the device is in use or its status is unclear. It first
-   forces disconnection from other qubes. Some data may be lost.
-   If the device is used internally by *BACKEND_DOMAIN* and is forcibly attached
-   to another qube, it may lead to data corruption. The one thing --force will
-   not do is detach a device from qubes that require it to run
-   (see qvm-device assign --required).
+   forces disconnection from other qubes, for device classes that allow only
+   one qube at a time. Some data may be lost. A device already attached to the
+   qube is left as it is. If the device is used internally by *BACKEND_DOMAIN*
+   and is forcibly attached to another qube, it may lead to data corruption.
+   The one thing --force will not do is detach a device from qubes that require
+   it to run (see qvm-device assign --required).
 
 aliases: a, at
 

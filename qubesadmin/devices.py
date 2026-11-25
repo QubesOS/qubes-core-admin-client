@@ -130,8 +130,9 @@ class DeviceCollection:
         :param bool force: the best effort to attach.
 
         Conflicts that can be resolved are resolved here, as detach calls:
-        the device is detached from the current qube, and so is any subdevice
-        of it attached elsewhere.
+        the device of an exclusive class is detached from the current qube,
+        and so is any subdevice of it attached elsewhere. A device already
+        attached to this qube is left as it is.
         """
         supported = self._supported_assignment_modes()
         if supported is not None and AssignmentMode.MANUAL not in supported:
@@ -140,7 +141,8 @@ class DeviceCollection:
                 f"did you mean `qvm-device {assignment.devclass} assign ...`"
             )
         if force:
-            self._detach_conflicting(assignment)
+            if self._detach_conflicting(assignment):
+                return
             assignment = assignment.clone(
                 options={**assignment.options, "force": "yes"}
             )
@@ -170,31 +172,32 @@ class DeviceCollection:
                 return
             time.sleep(DETACH_SETTLE_INTERVAL)
 
-    def _detach_conflicting(self, assignment: DeviceAssignment) -> None:
+    def _detach_conflicting(self, assignment: DeviceAssignment) -> bool:
         """
         Detach whatever would make attaching *assignment* fail.
+
+        Returns True when the device is already attached to this qube.
         """
         backend = assignment.backend_domain
         if backend is None:
-            return
+            return False
 
         backend.devices.clear_cache()
 
         device = assignment.device
         if isinstance(device, UnknownDevice):
-            return
+            return False
 
         holder = device.attachment
-        if holder is not None and holder != self._vm:
+        if holder == self._vm:
+            return True
+        if holder is not None and self.exclusive:
             holder.devices[device.devclass].detach(DeviceAssignment(device))
             self._wait_until_free(device)
-        elif holder is not None:
-            # already exactly where this attach wants it
-            return
 
         if not device.busy:
             # nothing else to free
-            return
+            return False
 
         for subdevice in _all_subdevices(device):
             subdevice_holder = subdevice.attachment
@@ -204,6 +207,7 @@ class DeviceCollection:
                 DeviceAssignment(subdevice)
             )
             self._wait_until_free(subdevice)
+        return False
 
     def detach(self, assignment: DeviceAssignment) -> None:
         """
@@ -237,6 +241,19 @@ class DeviceCollection:
             )
         except ValueError:
             return None
+
+    @property
+    def exclusive(self) -> bool:
+        """
+        Can a device of this `deviceclass` be attached to only one qube?
+
+        Unknown means yes.
+        """
+        try:
+            props = self._vm.app.deviceclass_properties().get(self._class, {})
+        except (qubesadmin.exc.QubesException, qubesadmin.exc.ProtocolError):
+            return True
+        return props.get("exclusive") != "False"
 
     def _validate_assignment_mode(self, mode: AssignmentMode) -> None:
         """
