@@ -171,6 +171,7 @@ class TC_00_AsyncQubes(qubesadmin.tests.QubesTestCase):
         vm = self.async_app.domains["test-vm"]
         self.assertIsInstance(vm, integ.AsyncVM)
         self.assertEqual(vm.name, "test-vm")
+        self.assertEqual(vm, self.app.domains["test-vm"])
         self.assertEqual(str(vm), "test-vm")
         self.assertIn("test-vm", self.async_app.domains)
         self.assertIn(vm, self.async_app.domains)
@@ -232,6 +233,34 @@ class TC_00_AsyncQubes(qubesadmin.tests.QubesTestCase):
         first = self.async_app.domains["test-vm"]
         second = self.async_app.domains["test-vm"]
         self.assertIsNot(first.vm, second.vm)
+        self.assertEqual(first, second)
+
+    def test_007_clone_vm(self) -> None:
+        """clone_vm() clones in a thread and keeps the clone's logs"""
+        calls = []
+
+        class Clone:
+            """The new qube"""
+
+            features: dict[str, object] = {}
+
+        def clone_vm(
+            src: object, name: str, new_cls: str | None = None, **kwargs: object
+        ) -> Clone:
+            calls.append((src, name, new_cls, kwargs))
+            return Clone()
+
+        self.app.clone_vm = clone_vm
+        tpl = FakeVM("tpl")
+        clone = asyncio.run(
+            self.async_app.clone_vm(
+                integ.AsyncVM(as_vm(tpl)),
+                "test-inst-std",
+                new_cls="StandaloneVM",
+            )
+        )
+        self.assertEqual(calls, [(tpl, "test-inst-std", "StandaloneVM", {})])
+        self.assertEqual(clone.vm.features, {"no-logs-cleanup": True})
 
 
 class TC_10_RemoveVMs(qubesadmin.tests.QubesTestCase):

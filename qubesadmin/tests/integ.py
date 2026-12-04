@@ -156,6 +156,9 @@ class AsyncVM:
     def __setattr__(self, name: str, value: object) -> None:
         setattr(self.vm, name, _unwrap(value))
 
+    def __eq__(self, other: object) -> bool:
+        return self.vm == _unwrap(other)
+
     def __str__(self) -> str:
         return str(self.vm)
 
@@ -169,6 +172,10 @@ class AsyncVM:
     async def shutdown(self, force: bool = False, wait: bool = False) -> None:
         """Shut the qube down, see :py:meth:`qubesadmin.vm.QubesVM.shutdown`"""
         await asyncio.to_thread(self.vm.shutdown, force=force, wait=wait)
+
+    async def pause(self) -> None:
+        """Pause the qube"""
+        await asyncio.to_thread(self.vm.pause)
 
     async def cleanup(self) -> None:
         """Remove the disposable after use (only for a disposable of
@@ -476,6 +483,16 @@ class AsyncProcess:
         self.popen.kill()
 
 
+class _CloneOptions(typing.TypedDict, total=False):
+    """Keyword arguments of :py:meth:`qubesadmin.Qubes.clone_vm`"""
+
+    pool: str | None
+    pools: dict | None
+    ignore_errors: bool
+    ignore_volumes: list | None
+    ignore_devices: bool
+
+
 class _NewVMOptions(typing.TypedDict, total=False):
     """Keyword arguments of :py:meth:`qubesadmin.Qubes.add_new_vm`"""
 
@@ -512,6 +529,26 @@ class AsyncQubes:
     def domains(self) -> AsyncVMCollection:
         """The qubes, see :py:class:`AsyncVMCollection`"""
         return AsyncVMCollection(self.app)
+
+    async def clone_vm(
+        self,
+        src: str | AsyncVM | qubesadmin.vm.QubesVM,
+        name: str,
+        new_cls: str | None = None,
+        **kwargs: typing.Unpack[_CloneOptions],
+    ) -> AsyncVM:
+        """Clone the qube *src* (its properties, features, tags and
+        volumes) as *name*, see :py:meth:`qubesadmin.Qubes.clone_vm`; keep
+        the logs of the clone after its removal, like ``make_vm``"""
+
+        def clone() -> qubesadmin.vm.QubesVM:
+            vm = self.app.clone_vm(
+                _unwrap(src), name, new_cls=new_cls, **kwargs
+            )
+            vm.features["no-logs-cleanup"] = True
+            return vm
+
+        return AsyncVM(await asyncio.to_thread(clone))
 
     def new_disposable(
         self, appvm: str | AsyncVM | qubesadmin.vm.QubesVM | None = None
