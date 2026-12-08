@@ -23,7 +23,9 @@
 import argparse
 import asyncio
 import os
+import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from unittest import mock
@@ -104,7 +106,7 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
         else:
             assert False
 
-    def test_001_import_root_img_tar(self):
+    def _import_root_img_tar(self):
         root_img = os.path.join(self.source_dir.name, 'root.img')
         volume_data = b'volume data' * 1000
         with open(root_img, 'wb') as f_root:
@@ -164,6 +166,9 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
             vm, self.source_dir.name)
         self.assertAllCalled()
 
+    def test_001_import_root_img_tar(self):
+        self._import_root_img_tar()
+
     def test_002_import_root_img_no_overwrite(self):
         self.app.qubesd_connection_type = 'socket'
 
@@ -203,6 +208,33 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
         qubesadmin.tools.qvm_template_postprocess.import_root_img(
             vm, template_dir)
         self.assertAllCalled()
+
+    def test_003_import_root_img_tar_uncompressed(self):
+        # rpm2archive must give tar a plain tar stream; gzip would only be
+        # undone by tar right away
+        real_rpm2archive = shutil.which('rpm2archive')
+        self.assertIsNotNone(real_rpm2archive)
+        wrapper_dir = os.path.join(self.source_dir.name, 'wrapper')
+        os.mkdir(wrapper_dir)
+        stream_path = os.path.join(self.source_dir.name, 'rpm2archive.out')
+        wrapper_path = os.path.join(wrapper_dir, 'rpm2archive')
+        with open(wrapper_path, 'w', encoding="utf-8") as f_wrapper:
+            f_wrapper.write(
+                '#!/bin/sh\n'
+                f'"{real_rpm2archive}" "$@" >"{stream_path}" || exit\n'
+                f'exec cat "{stream_path}"\n')
+        os.chmod(wrapper_path, 0o755)
+        with mock.patch.dict(os.environ, {
+                'PATH': wrapper_dir + os.pathsep + os.environ['PATH']}):
+            self._import_root_img_tar()
+        with open(stream_path, 'rb') as f_stream:
+            self.assertNotEqual(f_stream.read(2), b'\x1f\x8b',
+                'rpm2archive output is gzip-compressed')
+        # mode 'r:' fails on compressed data
+        with tarfile.open(stream_path, 'r:') as tar:
+            names = tar.getnames()
+        self.assertTrue(any(name.endswith('/root.img.part.00')
+            for name in names), names)
 
     def test_005_reset_private_img(self):
         self.app.qubesd_connection_type = 'socket'
