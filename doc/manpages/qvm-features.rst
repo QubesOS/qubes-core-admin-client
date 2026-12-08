@@ -232,6 +232,14 @@ List of known features
 
    Default: assume qubes-firewall not enforced
 
+.. option:: ipv6
+
+   Enable or disable IPv6 support for the qube. When set to ``1`` (or another
+   non-empty string), IPv6 is enabled; when set to an empty string, IPv6 is
+   disabled.
+
+   Default: unset (extension/template-dependent)
+
 .. option:: net.fake-ip
 
    Hide the real IP of the qube from it, and configure it with value set to this
