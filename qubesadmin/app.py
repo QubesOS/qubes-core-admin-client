@@ -117,6 +117,18 @@ class VMCollection:
                 # renamed
                 self._vm_objects[vm.name] = vm
                 del self._vm_objects[name]
+        if self.app.cache_enabled:
+            # Like get_blind() does for new objects, use the power state from
+            # this reply instead of calling admin.vm.CurrentState later. Only
+            # where nothing is cached: a cached value is kept up to date by
+            # events, and may be ahead of this reply (for example "Halting"
+            # is set on domain-pre-shutdown, before qubesd reports it).
+            for vm in self._vm_objects.values():
+                # pylint: disable=protected-access
+                if vm._power_state_cache is None:
+                    vm._power_state_cache = typing.cast(
+                        PowerState | None, self._vm_dict[vm.name].get("state")
+                    )
         self._vm_dict_initialized = True
 
     def __getitem__(self, item: str | QubesVM) -> QubesVM:
