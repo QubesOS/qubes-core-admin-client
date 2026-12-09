@@ -28,6 +28,9 @@ import unittest.mock
 import re
 import asyncio
 
+import xcffib
+import xcffib.xproto
+
 import qubesadmin.tests
 import qubesadmin.tools.qvm_start_daemon
 from qubesadmin.tools.qvm_start_daemon import GUI_DAEMON_OPTIONS
@@ -1269,3 +1272,47 @@ global: {
             ],
         )
         self.assertEqual(mock_start_gui_for_stubdomain.mock_calls, [])
+
+
+class TC_10_xwatcher(qubesadmin.tests.QubesTestCase):
+    # _XKB_RULES_NAMES: rules, model, layout, variant, options
+    rules_names = (
+        b"evdev\0pc101\0us,de\0,nodeadkeys\0grp:caps_toggle,compose:ralt\0"
+    )
+
+    def make_watcher(self, events):
+        watcher = qubesadmin.tools.qvm_start_daemon.XWatcher.__new__(
+            qubesadmin.tools.qvm_start_daemon.XWatcher
+        )
+        watcher.conn = unittest.mock.Mock()
+        watcher.conn.poll_for_event.side_effect = list(events) + [None]
+        watcher.current_vm = unittest.mock.Mock()
+        watcher.keyboard_layout = (
+            qubesadmin.tools.qvm_start_daemon.KeyboardLayout(self.rules_names)
+        )
+        watcher.selected_layout = 0
+        watcher.atom_xklavier = 1001
+        watcher.atom_xkb_rules = 1002
+        return watcher
+
+    def test_000_xklavier_switch_without_variants(self):
+        # multiple layouts, no variants: what localectl writes when the
+        # VARIANT argument is omitted (e.g. by the installer)
+        event = unittest.mock.Mock(spec=xcffib.xproto.PropertyNotifyEvent)
+        event.atom = 1001  # XKLAVIER_ALLOW_SECONDARY
+        watcher = self.make_watcher([event])
+        watcher.keyboard_layout = (
+            qubesadmin.tools.qvm_start_daemon.KeyboardLayout(
+                b"evdev\0pc101\0us,de\0\0grp:caps_toggle\0"
+            )
+        )
+        watcher.get_selected_layout = unittest.mock.Mock(return_value=1)
+        watcher.event_reader(unittest.mock.Mock())
+        self.assertEqual(watcher.current_vm.keyboard_layout, "de++")
+
+    def test_001_variant_list_shorter_than_layouts(self):
+        layout = qubesadmin.tools.qvm_start_daemon.KeyboardLayout(
+            b"evdev\0pc105\0us,de\0intl\0grp:caps_toggle\0"
+        )
+        self.assertEqual(layout.get_property(0), "us+intl+")
+        self.assertEqual(layout.get_property(1), "de++")
