@@ -261,8 +261,15 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
         self.app.expected_calls[
             ('restored1', 'admin.vm.tag.List', None, None)] = \
             b'0\0backup-restore-in-progress\n' \
+            b'backup-restore-mgmt\n' \
             b'restored-from-backup-12345678\n' \
             b'created-by-disp-backup-restore\n'
+        self.app.expected_calls[
+            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-mgmt',
+             None)] = b'0\0'
+        self.app.expected_calls[
+            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-storage',
+             None)] = b'0\0'
         self.app.expected_calls[
             ('restored1', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
              None)] = b'0\0'
@@ -273,6 +280,10 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
             ('restored2', 'admin.vm.tag.List', None, None)] = \
             b'0\0backup-restore-in-progress\n' \
             b'created-by-disp-backup-restore\n'
+        for tag in ('backup-restore-mgmt', 'backup-restore-storage'):
+            self.app.expected_calls[
+                ('restored2', 'admin.vm.tag.Remove', tag, None)] = \
+                b'2\x00QubesTagNotFoundError\x00\x00Tag not found\x00'
         self.app.expected_calls[
             ('restored2', 'admin.vm.tag.Set',
              'restored-from-backup-at-2019-10-01',

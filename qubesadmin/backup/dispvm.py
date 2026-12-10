@@ -251,11 +251,14 @@ class RestoreInDisposableVM:
     def finalize_tags(self) -> None:
         """Make sure all the restored VMs are marked with
         restored-from-backup-xxx tag, then remove backup-restore-in-progress
-        tag"""
+        tag. Tags giving restore-only permissions are removed too, in case the
+        DisposableVM has set them on a restored VM."""
         self.app.domains.clear_cache()
         for domain in self.app.domains:
             if 'backup-restore-in-progress' not in domain.tags:
                 continue
+            domain.tags.discard(self.dispvm_tag)
+            domain.tags.discard(self.storage_tag)
             if not any(t.startswith('restored-from-backup-')
                        for t in domain.tags):
                 self.log.warning('Restored domain %s was not tagged with '
