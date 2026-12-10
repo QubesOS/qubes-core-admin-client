@@ -240,13 +240,13 @@ class TC_00_qvm_template(qubesadmin.tests.QubesTestCase):
         self.assertEqual(ret, True)
         # pylint: disable=unnecessary-dunder-call
         self.assertEqual(mock_popen.mock_calls, [
-            mock.call(['rpm2archive', '-'],
+            mock.call(['rpm2archive', '-n', '-'],
                 stdin=mock.ANY,
                 stdout=subprocess.PIPE),
             mock.call().__enter__(),
             mock.call([
                     'tar',
-                    'xz',
+                    'x',
                     '-C',
                     dirpath,
                     './var/lib/qubes/vm-templates/test-vm/',
@@ -313,13 +313,13 @@ class TC_00_qvm_template(qubesadmin.tests.QubesTestCase):
                 self.assertEqual(ret, False)
                 # pylint: disable=unnecessary-dunder-call
                 self.assertEqual(mock_popen.mock_calls, [
-                    mock.call(['rpm2archive', '-'],
+                    mock.call(['rpm2archive', '-n', '-'],
                         stdin=mock.ANY,
                         stdout=subprocess.PIPE),
                     mock.call().__enter__(),
                     mock.call([
                             'tar',
-                            'xz',
+                            'x',
                             '-C',
                             dirpath,
                             './var/lib/qubes/vm-templates/test-vm/',

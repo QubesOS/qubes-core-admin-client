@@ -841,12 +841,14 @@ def extract_rpm(name: str, path: str, target: str) -> bool:
     :return: Whether the extraction succeeded
     """
     with open(path, 'rb') as pkg_f:
-        with subprocess.Popen(['rpm2archive', "-"],
+        # -n: without it, rpm2archive compresses the whole payload with gzip,
+        # only for tar to decompress it again
+        with subprocess.Popen(['rpm2archive', '-n', '-'],
                 stdin=pkg_f,
                 stdout=subprocess.PIPE) as rpm2archive:
             # `-D` is GNUism
             with subprocess.Popen([
-                'tar', 'xz', '-C', target, f'.{PATH_PREFIX}/{name}/',
+                'tar', 'x', '-C', target, f'.{PATH_PREFIX}/{name}/',
                 '--exclude=root.img.part.?[!0]',
                 '--exclude=root.img.part.[!0]0'
             ], stdin=rpm2archive.stdout, stdout=subprocess.DEVNULL) as tar:
