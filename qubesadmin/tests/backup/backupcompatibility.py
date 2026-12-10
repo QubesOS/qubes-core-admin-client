@@ -824,7 +824,7 @@ class MockFirewall(qubesadmin.firewall.Firewall):
         self.vm.app = AppProxy(self.vm.app, import_data_queue)
 
 
-@unittest.skipUnless(os.environ.get('ENABLE_SLOW_TESTS', False),
+@unittest.skipUnless(os.environ.get('ENABLE_SLOW_TESTS'),
     'Set ENABLE_SLOW_TESTS=1 environment variable')
 class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
 
@@ -1547,7 +1547,7 @@ class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
         self.addCleanup(self.cleanup_tmpdir, tmpdir)
         return tmpdir.name
 
-    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS', False),
+    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS'),
         'Set DISABLE_LEGACY_TESTS=1 environment variable to skip this test')
     def test_210_r2(self):
         self.create_v3_backup(False)
@@ -1622,7 +1622,7 @@ class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
 
         self.assertDom0Restored(dummy_timestamp)
 
-    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS', False),
+    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS'),
         'Set DISABLE_LEGACY_TESTS=1 environment variable to skip this test')
     def test_220_r2_encrypted(self):
         self.create_v3_backup(True)
@@ -1699,7 +1699,7 @@ class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
 
         self.assertDom0Restored(dummy_timestamp)
 
-    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS', False),
+    @unittest.skipIf(os.environ.get('DISABLE_LEGACY_TESTS'),
         'Set DISABLE_LEGACY_TESTS=1 environment variable to skip this test')
     def test_230_r2_uncompressed(self):
         self.create_v3_backup(False, False)
@@ -2211,7 +2211,7 @@ class TC_10_BackupCompatibility(qubesadmin.tests.backup.BackupTestCase):
 
         self.assertDom0Restored(dummy_timestamp)
 
-    @unittest.skipIf(os.environ.get('DISABLE_SUPER_SLOW_TESTS', False),
+    @unittest.skipIf(os.environ.get('DISABLE_SUPER_SLOW_TESTS'),
         'Set DISABLE_SUPER_SLOW_TESTS=1 environment variable to skip this test')
     @unittest.skipUnless(shutil.which('scrypt'),
         "scrypt not installed")
