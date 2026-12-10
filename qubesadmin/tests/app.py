@@ -187,6 +187,58 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
         self.assertIsNot(vm1, vm4)
         self.assertAllCalled()
 
+    def test_013_refresh_fills_power_state_cache(self):
+        self.app.cache_enabled = True
+        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00vm1 class=AppVM state=Running\n' \
+            b'vm2 class=AppVM state=Halted\n'
+        vm1 = self.app.domains['vm1']
+        vm2 = self.app.domains['vm2']
+        # on (re)connection all cached data is dropped, including the
+        # power state of existing objects
+        dispatcher.handle(None, 'connection-established')
+        # the power state comes from admin.vm.List, no admin.vm.CurrentState
+        self.assertEqual(
+            {vm.name: vm.get_power_state() for vm in self.app.domains},
+            {'vm1': 'Running', 'vm2': 'Halted'})
+        self.assertIs(self.app.domains['vm1'], vm1)
+        self.assertIs(self.app.domains['vm2'], vm2)
+        self.assertAllCalled()
+
+    def test_014_refresh_keeps_cached_power_state(self):
+        self.app.cache_enabled = True
+        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00vm1 class=AppVM state=Running\n'
+        vm1 = self.app.domains['vm1']
+        self.assertEqual(vm1.get_power_state(), 'Running')
+        dispatcher.handle('vm1', 'domain-pre-shutdown')
+        # another qube is created while qubesd still lists vm1 as running
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00vm1 class=AppVM state=Running\n' \
+            b'vm2 class=AppVM state=Halted\n'
+        dispatcher.handle(None, 'domain-add', vm='vm2')
+        self.assertEqual(self.app.domains['vm2'].get_power_state(), 'Halted')
+        self.assertEqual(vm1.get_power_state(), 'Halting')
+        self.assertAllCalled()
+
+    def test_015_refresh_without_state_keeps_cache_empty(self):
+        self.app.cache_enabled = True
+        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00vm1 class=AppVM\n'
+        vm1 = self.app.domains['vm1']
+        dispatcher.handle(None, 'connection-established')
+        self.app.expected_calls[
+            ('vm1', 'admin.vm.CurrentState', None, None)] = \
+            b'0\x00power_state=Running mem=1024'
+        # nothing to fill from: the next read asks qubesd, as before
+        self.assertEqual(
+            [vm.get_power_state() for vm in self.app.domains], ['Running'])
+        self.assertIs(self.app.domains['vm1'], vm1)
+        self.assertAllCalled()
+
 
 class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
     def setUp(self):
