@@ -89,8 +89,17 @@ KNOWN_HMAC_ALGORITHMS = []
 MAX_STDERR_BYTES = 1024
 # header + qubes.xml max size
 HEADER_QUBES_XML_MAX_SIZE = 1024 * 1024
+# decompressed qubes.xml max size
+QUBES_XML_MAX_SIZE = 32 * 1024 * 1024
 # hmac file max size - regardless of backup format version!
 HMAC_MAX_SIZE = 4096
+# Upper bounds for scrypt parameters read from a file before its integrity
+# is verified. `scrypt enc`, as used by qvm-backup, uses r=8, at most 1/8 of
+# the RAM for 128*N*r and about 5 seconds of CPU time for 4*N*r*p
+# (roughly 2**26 on a fast 2026 CPU). The limits leave a wide margin above
+# that.
+SCRYPT_MAX_MEMORY = 4 * 1024 * 1024 * 1024
+SCRYPT_MAX_WORK = 2 ** 32
 
 BLKSIZE = 512
 
@@ -300,6 +309,29 @@ def launch_proc_with_pty(args: list[str], stdin: int | None=None,
     os.close(pty_slave)
     return p, open(pty_master, 'wb+', buffering=0)
 
+def check_scrypt_params(path: str) -> None:
+    '''Reject a scrypt file whose (not yet authenticated) parameters would
+    need far more memory or CPU time than any backup created by qvm-backup.
+
+    :param path: path to the scrypt-encrypted file
+    '''
+    with open(path, 'rb') as f_enc:
+        header = f_enc.read(16)
+    if len(header) < 16 or header[:7] != b'scrypt\x00':
+        # let scrypt report the error
+        return
+    log_n = header[7]
+    block_size = int.from_bytes(header[8:12], 'big')
+    parallel = int.from_bytes(header[12:16], 'big')
+    memory = 128 * block_size << log_n
+    if memory > SCRYPT_MAX_MEMORY or \
+            memory // 32 * parallel > SCRYPT_MAX_WORK:
+        raise QubesException(
+            'scrypt parameters of {} are out of range (N=2**{}, r={}, p={}), '
+            'use --ignore-scrypt-limits if you trust this backup'.format(
+                os.path.basename(path), log_n, block_size, parallel))
+
+
 def launch_scrypt(action: str, input_name: str, output_name: str,
                   passphrase: str) -> Popen:
     '''
@@ -439,6 +471,8 @@ class ExtractWorker3(Process):
         self.stderr_encoding = sys.stderr.encoding or 'utf-8'
         self.tar2_stderr = []
         self.compression_filter = compression_filter
+        #: archives that failed to extract
+        self.failed_files: list[str | None] = []
 
     def collect_tar_output(self) -> None:
         '''Retrieve tar stderr and handle it appropriately
@@ -473,6 +507,9 @@ class ExtractWorker3(Process):
         try:
             _fix_threading_after_fork()
             self.__run__()
+            if self.failed_files:
+                raise QubesException('Failed to extract: {}'.format(', '.join(
+                    str(f) for f in dict.fromkeys(self.failed_files))))
         except Exception:
             # Cleanup children
             for process in [self.decompressor_process,
@@ -537,6 +574,7 @@ class ExtractWorker3(Process):
                 "output:\n  %s",
                     self.tar2_current_file,
                     "\n  ".join(self.tar2_stderr))
+            self.failed_files.append(self.tar2_current_file)
         else:
             # Finished extracting the tar file
             # if that was whole-directory archive, handle
@@ -643,6 +681,7 @@ class ExtractWorker3(Process):
                 self.decryptor_process = None
             self.log.error('Error while processing \'%s\': %s',
                 self.tar2_current_file, details)
+            self.failed_files.append(self.tar2_current_file)
             self.cleanup_tar2(wait=True, terminate=True)
 
     def __run__(self) -> None:
@@ -898,6 +937,8 @@ class BackupRestoreOptions:
         self.override_pool = None
         #: ignore size limit calculated from backup metadata
         self.ignore_size_limit = False
+        #: skip the scrypt parameter range check (only for trusted backups)
+        self.ignore_scrypt_limits = False
 
 class BackupRestore:
     """Usage:
@@ -1238,6 +1279,8 @@ class BackupRestore:
                 backup_id=self.header_data.backup_id,
                 filename=origname,
                 passphrase=self.passphrase)
+        if not self.options.ignore_scrypt_limits:
+            check_scrypt_params(fullname)
         try:
             p = launch_scrypt('dec', fullname, fulloutput, passphrase)
         except OSError as err:
@@ -1416,8 +1459,13 @@ class BackupRestore:
     @staticmethod
     def _save_qubes_xml(path: str, stream: BytesIO) -> None:
         '''Handler for qubes.xml.000 content - just save the data to a file'''
+        size = 0
         with open(path, 'wb') as f_qubesxml:
-            f_qubesxml.write(stream.read())
+            while data := stream.read(1024 * 1024):
+                size += len(data)
+                if size > QUBES_XML_MAX_SIZE:
+                    raise QubesException('qubes.xml is too large')
+                f_qubesxml.write(data)
 
     def _process_qubes_xml(self) -> Core2Qubes | Core3Qubes:
         """Verify, unpack and load qubes.xml. Possibly convert its format if
@@ -1463,7 +1511,8 @@ class BackupRestore:
 
     def _restore_vm_data(self, vms_dirs: list[str], vms_size: int,
                          vms_max_size: int,
-                         handlers: dict[str, Callable]) -> None:
+                         handlers: dict[str, Callable],
+                         required_archives: set[str] | None=None) -> None:
         '''Restore data of VMs
 
         :param vms_dirs: list of directories to extract (skip others)
@@ -1472,6 +1521,8 @@ class BackupRestore:
         value, plus a margin)
         :param handlers: handlers for restored files - see
         :py:class:`ExtractWorker3` for details
+        :param required_archives: archives (without chunk number) that must
+        be present in the backup
         '''
         self.log.debug("Working in temporary dir: %s", self.tmpdir)
         self.log.info("Extracting data: %s to restore", size_to_human(vms_size))
@@ -1497,6 +1548,7 @@ class BackupRestore:
                 vms_dirs, limit_count, limit_bytes)
 
         to_extract = Queue()
+        seen_archives = set()
 
         # extract data retrieved by retrieve_proc
         extract_proc = self._start_inner_extraction_worker(
@@ -1583,10 +1635,8 @@ class BackupRestore:
                     # + decrypted, we will surely access the right file
                     filename = self._verify_and_decrypt(filename)
 
-                if not self.options.verify_only:
-                    to_extract.put(os.path.join(self.tmpdir, filename))
-                else:
-                    os.unlink(os.path.join(self.tmpdir, filename))
+                seen_archives.add(filename.rsplit('.', 1)[0])
+                to_extract.put(os.path.join(self.tmpdir, filename))
 
             if self.canceled:
                 raise BackupCanceledError("Restore canceled",
@@ -1635,6 +1685,11 @@ class BackupRestore:
             raise QubesException(
                 "unable to extract the qubes backup. "
                 "Check extracting process errors.")
+        missing_archives = set(required_archives or ()) - seen_archives
+        if missing_archives:
+            raise QubesException(
+                'Backup is missing expected files: {}'.format(
+                    ', '.join(sorted(missing_archives))))
 
     def new_name_for_conflicting_vm(self, orig_name: str,
                                     restore_info: dict) -> str | None:
@@ -1917,6 +1972,12 @@ class BackupRestore:
             return 9
         return sorted(vms, key=key_function)
 
+    @staticmethod
+    def _discard_data(stream: BytesIO) -> None:
+        '''Consume an archive member without importing it during verification'''
+        while stream.read(1024 * 1024):
+            pass
+
     def _handle_dom0(self, stream: BytesIO) -> None:
         '''Extract dom0 home'''
         try:
@@ -2006,6 +2067,9 @@ class BackupRestore:
         # Perform VM restoration in backup order
         vms_dirs = []
         handlers = {}
+        # only format 4 metadata lists the volumes saved in the backup
+        required_archives = set()
+        check_archives = self.header_data.version == 4
         vms_size = 0
         vms_max_size = 0
         for vm_info in self._templates_first(restore_info.values()):
@@ -2016,16 +2080,30 @@ class BackupRestore:
                     vms_dirs.append(os.path.dirname(vm_info.subdir))
                     vms_size += int(vm_info.size)
                     vms_max_size += vm_info.max_size
+                    if check_archives:
+                        required_archives.add(vm_info.subdir)
                     if self.options.verify_only:
-                        continue
-
-                    handlers[vm_info.subdir] = self._handle_dom0
+                        handlers[vm_info.subdir] = self._discard_data
+                    else:
+                        handlers[vm_info.subdir] = self._handle_dom0
                 else:
                     vms_size += int(vm_info.size)
                     vms_max_size += vm_info.max_size
                     vms_dirs.append(vm_info.subdir)
+                    if check_archives:
+                        required_archives.update(
+                            os.path.join(vm_info.subdir, name + '.img')
+                            for name in vm_info.vm.backup_volumes)
 
                     if self.options.verify_only:
+                        for name in vm_info.vm.backup_volumes:
+                            img_path = os.path.join(
+                                vm_info.subdir, name + '.img')
+                            handlers[img_path] = self._discard_data
+                        for name in ('firewall.xml', 'notes.txt',
+                                'whitelisted-appmenus.list'):
+                            handlers[os.path.join(vm_info.subdir, name)] = (
+                                self._discard_data)
                         continue
 
                     for name, volume in vm.volumes.items():
@@ -2045,7 +2123,8 @@ class BackupRestore:
         extract_error = None
         try:
             self._restore_vm_data(vms_dirs=vms_dirs, vms_size=vms_size,
-                vms_max_size=vms_max_size, handlers=handlers)
+                vms_max_size=vms_max_size, handlers=handlers,
+                required_archives=required_archives)
         except QubesException as err:
             if self.options.verify_only:
                 raise

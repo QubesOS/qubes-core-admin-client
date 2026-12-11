@@ -103,6 +103,8 @@ class RestoreInDisposableVM:
             handle_store_true),
         'ignore_size_limit': Option(('--ignore-size-limit',),
             handle_store_true),
+        'ignore_scrypt_limits': Option(('--ignore-scrypt-limits',),
+            handle_store_true),
         'compression': Option(('--compression-filter', '-Z'), handle_store),
         'appvm': Option(('--dest-vm', '-d'), handle_store),
         'pool': Option(('--pool', '-P'), handle_store),
