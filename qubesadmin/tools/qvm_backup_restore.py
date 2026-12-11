@@ -79,6 +79,11 @@ parser.add_argument("--ignore-size-limit", action="store_true",
     dest="ignore_size_limit", default=False,
     help="Ignore size limit calculated from backup metadata")
 
+parser.add_argument("--ignore-scrypt-limits", action="store_true",
+    dest="ignore_scrypt_limits", default=False,
+    help="Do not reject backup files with out of range scrypt parameters; "
+         "use only for a backup you trust")
+
 parser.add_argument("--compression-filter", "-Z", action="store",
     dest="compression",
     help="Force specific compression filter program, "
@@ -301,6 +306,7 @@ def main(args=None, app=None):
     backup.options.dom0_home = args.dom0_home
     backup.options.ignore_username_mismatch = args.ignore_username_mismatch
     backup.options.ignore_size_limit = args.ignore_size_limit
+    backup.options.ignore_scrypt_limits = args.ignore_scrypt_limits
     backup.options.exclude = list(args.exclude)
     backup.options.verify_only = args.verify_only
     backup.options.override_pool = args.pool

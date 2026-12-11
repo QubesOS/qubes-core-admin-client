@@ -155,10 +155,14 @@ class Core3Qubes(qubesadmin.backup.BackupApp):
             vm.backup_path = vm.features.pop('backup-path', None)
             vm.size = vm.features.pop('backup-size', 0)
             # backup-size can be too low; the data can't exceed the volume sizes
+            volume_nodes = element.findall('./volume-config/volume')
             vm.max_size = sum(
                 int(node.get('size', 0))
-                for node in element.findall('./volume-config/volume')
+                for node in volume_nodes
                 if node.get('save_on_stop') == 'True')
+            vm.backup_volumes = [
+                node.get('name') for node in volume_nodes
+                if node.get('save_on_stop') == 'True']
 
         self.domains[vm.name] = vm
 

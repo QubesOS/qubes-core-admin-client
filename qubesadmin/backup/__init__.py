@@ -65,6 +65,8 @@ class BackupVM:
         self.size = 0
         #: upper bound of the VM data size in the backup, 0 if unknown
         self.max_size = 0
+        #: names of volumes expected in the backup (available in format 4)
+        self.backup_volumes = []
 
     @property
     def included_in_backup(self) -> bool:

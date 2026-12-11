@@ -102,6 +102,14 @@ Options
     this limit and restore such (broken, or potentially malicious) backup
     anyway.
 
+.. option:: --ignore-scrypt-limits
+
+   Do not check scrypt parameters of backup files before decrypting them.
+   By default, files needing more than 4 GiB of memory or far more CPU time
+   than :program:`qvm-backup` ever uses are rejected, because the parameters
+   are read before the file integrity is verified. Use this only for a backup
+   you trust.
+
 .. option:: --compression-filter, -Z
 
     Force specific compression filter, instead of the one named in the backup
