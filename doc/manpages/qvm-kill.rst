@@ -1,12 +1,17 @@
 .. program:: qvm-kill
 
-:program:`qvm-kill` -- forceful shutdown of a domain
+:program:`qvm-kill` -- immediately stop a qube
 ====================================================
 
 Synopsis
 --------
 
 :command:`qvm-kill` [-h] [--verbose] [--quiet] [--all] [--exclude *EXCLUDE*] [*VMNAME* [*VMNAME* ...]]
+
+Description
+-----------
+
+For a graceful shutdown, use :manpage:`qvm-shutdown(1)`.
 
 Options
 -------
