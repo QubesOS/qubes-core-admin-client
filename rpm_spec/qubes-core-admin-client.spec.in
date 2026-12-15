@@ -27,6 +27,8 @@ Requires:   qubes-repo-templates
 Requires:   scrypt
 Requires:   zstd
 Requires:   qubes-rpm-oxide >= 0.2.3
+# rpm2archive -n
+Requires:   rpm >= 4.17
 Requires:   xrandr
 Requires:   qubes-core-qrexec >= 4.4.2
 # for column

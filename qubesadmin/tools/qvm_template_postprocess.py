@@ -100,13 +100,14 @@ def import_root_img(vm, source_dir):
             # note: part files assumed to be in proper order, which is OK
             #    (generated using an RPM spec file with a glob pattern
             #    POSIX-required to sort matching files + tar preserves order)
+            # -n: uncompressed archive, gzip would only be undone by tar
             with subprocess.Popen(
-                ['rpm2archive', '-'],
+                ['rpm2archive', '-n', '-'],
                 stdin=pkg_f,
                 stdout=subprocess.PIPE
             ) as rpm2archive:
                 with subprocess.Popen(
-                    ['tar', 'xzSOf', '-', '--wildcards', '*/root.img.part.*'],
+                    ['tar', 'xSOf', '-', '--wildcards', '*/root.img.part.*'],
                     stdin=rpm2archive.stdout,
                     stdout=subprocess.PIPE
                 ) as tar_parts:
