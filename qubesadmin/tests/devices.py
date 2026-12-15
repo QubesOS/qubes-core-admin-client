@@ -24,6 +24,8 @@ from unittest import mock
 
 import qubesadmin.tests
 import qubesadmin.device_protocol
+import qubesadmin.devices
+import qubesadmin.exc
 
 from qubesadmin.device_protocol import (
     DeviceAssignment, DeviceInfo, UnknownDevice,
@@ -142,7 +144,72 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.vm.devices['test'].attach(assign)
         self.assertAllCalled()
 
-    def test_022_attach_required(self):
+    def test_022_attach_force_detaches_the_current_holder(self):
+        self.app._deviceclass_properties_cache = {
+            'test': {'exclusive': 'True'}}
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = [
+                b"0\0dev1 attachment='test-vm3'\n",
+                b"0\0dev1\n"]
+        self.app.expected_calls[
+            ('test-vm3', 'admin.vm.device.test.Detach',
+             'test-vm2+dev1+_', None)] = b'0\0'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        self.assertAllCalled()
+
+    def test_023_attach_force_detaches_nothing_when_free(self):
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b'0\0dev1\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        # no Detach call is expected at all
+        self.assertAllCalled()
+
+    def test_024_attach_force_does_not_detach_from_the_target(self):
+        # already where this attach wants it, nothing to do
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 attachment='test-vm'\n"
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        self.assertAllCalled()
+
+    def test_025_attach_force_does_not_leak_into_the_assignment(self):
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b'0\0dev1\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+
+        self.assertNotIn('force', assign.options)
+        self.assertAllCalled()
+
+    def test_026_attach_required(self):
         self.app.expected_calls[
             ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
              b"device_id='*' port_id='dev1' devclass='test' "
@@ -154,7 +221,7 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.vm.devices['test'].attach(assign)
         self.assertAllCalled()
 
-    def test_023_attach_required_options(self):
+    def test_027_attach_required_options(self):
         self.app.expected_calls[
             ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
              b"device_id='*' port_id='dev1' devclass='test' "
@@ -167,7 +234,46 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.vm.devices['test'].attach(assign)
         self.assertAllCalled()
 
-    def test_024_attach_manual_not_supported(self):
+    def test_028_attach_force_keeps_the_holder_of_shared_class(self):
+        # a shared class can be attached to many qubes at once
+        self.app._deviceclass_properties_cache = {
+            'test': {'exclusive': 'False'}}
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 attachment='test-vm3'\n"
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        # no Detach call is expected
+        self.assertAllCalled()
+
+    def test_029_attach_force_detaches_the_holder_of_unknown_class(self):
+        self.app._deviceclass_properties_cache = {'test': {}}
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = [
+                b"0\0dev1 attachment='test-vm3'\n",
+                b"0\0dev1\n"]
+        self.app.expected_calls[
+            ('test-vm3', 'admin.vm.device.test.Detach',
+             'test-vm2+dev1+_', None)] = b'0\0'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        self.assertAllCalled()
+
+    def test_030_attach_manual_not_supported(self):
         self.app._deviceclass_properties_cache = {
             'test': {'assignment_modes': 'required'}}
         assign = DeviceAssignment.new(
@@ -177,7 +283,7 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
             self.vm.devices['test'].attach(assign)
         self.assertIn('cannot be attached manually', str(exc.exception))
 
-    def test_030_detach(self):
+    def test_031_detach(self):
         self.app.expected_calls[
             ('test-vm', 'admin.vm.device.test.Detach', 'test-vm2+dev1+_',
              None)] = b'0\0'
@@ -404,12 +510,13 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.app._deviceclass_properties_cache = None
         self.app.expected_calls[
             ('dom0', 'admin.deviceclass.List', 'details', None)] = (
-            b'0\x00pci assignment_modes=required\n'
+            b'0\x00pci assignment_modes=required exclusive=True\n'
             b'block assignment_modes=ask-to-attach,auto-attach,required\n'
             b'usb assignment_modes=ask-to-attach,auto-attach\n')
         props = self.app.deviceclass_properties()
         self.assertEqual(
-            props['pci'], {'assignment_modes': 'required'})
+            props['pci'],
+            {'assignment_modes': 'required', 'exclusive': 'True'})
         self.assertEqual(
             props['usb'],
             {'assignment_modes': 'ask-to-attach,auto-attach'})
@@ -536,6 +643,103 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
             qubesadmin.device_protocol.DeviceInterface("m******"),
         )
         self.assertAllCalled()
+
+    def test_090_attach_force_detaches_subdevice(self):
+        self.app.expected_calls[
+            ('dom0', 'admin.deviceclass.List', None, None)] = \
+            b'0\0block\ntest\n'
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 busy='True'\n"
+        attached = (b"0\0sda parent_port_id='dev1' parent_devclass='test'"
+                    b" attachment='test-vm3'\n")
+        free = b"0\0sda parent_port_id='dev1' parent_devclass='test'\n"
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.block.Available', None, None)] = [
+                attached, attached, free, free]
+        self.app.expected_calls[
+            ('test-vm3', 'admin.vm.device.block.Detach',
+             'test-vm2+sda+_', None)] = b'0\0'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+             b"device_id='*' port_id='dev1' devclass='test' "
+             b"backend_domain='test-vm2' mode='manual' "
+             b"frontend_domain='test-vm' _force='yes'")] = b'0\0'
+
+        assign = DeviceAssignment.new(
+            self.app.domains['test-vm2'], 'dev1', devclass='test')
+        self.vm.devices['test'].attach(assign, force=True)
+        self.assertAllCalled()
+
+    def test_091_wait_until_free(self):
+        self.app.expected_calls[
+            ('test-vm2', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 attachment='test-vm3'\n"
+        device = self.app.domains['test-vm2'].devices['test']['dev1']
+        clock = iter([0, 1, qubesadmin.devices.DETACH_SETTLE_TIMEOUT])
+        with mock.patch('time.monotonic', lambda: next(clock)), \
+                mock.patch('time.sleep') as sleep:
+            self.vm.devices['test']._wait_until_free(device)
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_092_exclusive_unknown_on_error(self):
+        with mock.patch.object(
+                self.app, 'deviceclass_properties',
+                side_effect=qubesadmin.exc.QubesException('fail')):
+            self.assertTrue(self.vm.devices['test'].exclusive)
+
+    def test_093_all_subdevices_stops_on_cycle(self):
+        backend = mock.Mock()
+        root = mock.Mock(backend_domain=backend, devclass='test',
+                         port_id='dev1')
+        child = mock.Mock(devclass='block', port_id='sda')
+        # the backend claims the root is a child of its own child
+        root.subdevices = [child]
+        child.subdevices = [root, child]
+        backend.devices = {'block': {'sda': child}}
+        self.assertEqual(
+            list(qubesadmin.devices._all_subdevices(root)), [child])
+
+    def test_094_all_subdevices_depth_limit(self):
+        backend = mock.Mock()
+        chain = [mock.Mock(backend_domain=backend, devclass='block',
+                           port_id=f'd{i}') for i in range(20)]
+        for parent, child in zip(chain, chain[1:]):
+            parent.subdevices = [child]
+        chain[-1].subdevices = []
+        backend.devices = {'block': {dev.port_id: dev for dev in chain}}
+        found = list(qubesadmin.devices._all_subdevices(chain[0]))
+        self.assertEqual(found, chain[1:qubesadmin.devices.MAX_TREE_DEPTH + 1])
+
+    def test_095_busy_serialize(self):
+        device = DeviceInfo(
+            qubesadmin.device_protocol.Port(
+                self.app.domains['test-vm2'], 'dev1', 'test'),
+            busy=True)
+        self.assertIn(b"busy='True'", device.serialize())
+        device = DeviceInfo(
+            qubesadmin.device_protocol.Port(
+                self.app.domains['test-vm2'], 'dev1', 'test'))
+        self.assertNotIn(b"busy=", device.serialize())
+
+    def test_096_busy_deserialize(self):
+        backend = self.app.domains['test-vm2']
+        for value, busy in (('True', True), ('yes', True), ('on', True),
+                            ('0', False), ('off', False)):
+            with self.subTest(value=value):
+                device = DeviceInfo.deserialize(
+                    f"dev1 busy='{value}'".encode(),
+                    expected_backend_domain=backend,
+                    expected_devclass='test')
+                self.assertNotIsInstance(device, UnknownDevice)
+                self.assertEqual(device.busy, busy)
+
+    def test_097_busy_deserialize_invalid(self):
+        device = DeviceInfo.deserialize(
+            b"dev1 busy='garbage'",
+            expected_backend_domain=self.app.domains['test-vm2'],
+            expected_devclass='test')
+        self.assertIsInstance(device, UnknownDevice)
 
     def test_100_cache_invalidate(self):
         # this also enables caching
