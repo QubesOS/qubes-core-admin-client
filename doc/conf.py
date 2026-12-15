@@ -23,6 +23,8 @@ import sys
 import subprocess
 sys.path.insert(0, os.path.abspath('..'))
 
+QUBES_DOC_URL = os.environ.get('READTHEDOCS_CANONICAL_URL', 'https://doc.qubes-os.org/projects/core-admin-client/en/latest/')
+
 # -- General configuration ------------------------------------------------
 
 # If your documentation needs a minimal Sphinx version, state it here.
@@ -46,6 +48,8 @@ try:
     extensions.append('qubesadmin.tools.dochelpers')
 except ImportError:
     pass
+
+manpages_url = f"{QUBES_DOC_URL}manpages/{{page}}.html"
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
