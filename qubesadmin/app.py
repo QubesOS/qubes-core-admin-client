@@ -549,6 +549,7 @@ class QubesBase(qubesadmin.base.PropertyHolder):
                 if prop in (
                     "name",
                     "qid",
+                    "dispid",
                     "template",
                     "active_template",
                     "label",
