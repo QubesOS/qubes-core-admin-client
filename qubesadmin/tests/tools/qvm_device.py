@@ -272,6 +272,35 @@ class TC_00_qvm_device(qubesadmin.tests.QubesTestCase):
 
         self.assertEqual(args.devclass, "testclass")
 
+    def test_007_list_assignments_of_other_vms(self):
+        """
+        Do not list assignments where the selected qube is neither the
+        frontend nor the backend.
+        """
+        self.expected_device_call('test-vm2', 'Available')
+        self.expected_device_call('test-vm2', 'Attached')
+        self.expected_device_call('test-vm1', 'Assigned')
+        self.expected_device_call(
+            'test-vm2', 'Assigned',
+            b"0\0test-vm1+dev1 port_id='dev1' devclass='testclass' "
+            b"backend_domain='test-vm1' mode='required'\n"
+        )
+        # This shouldn't be listed
+        self.expected_device_call(
+            'test-vm3', 'Assigned',
+            b"0\0test-vm1+dev2 port_id='dev2' devclass='testclass' "
+            b"backend_domain='test-vm1' mode='required'\n"
+        )
+
+        with qubesadmin.tests.tools.StdoutBuffer() as buf:
+            qubesadmin.tools.qvm_device.main(
+                ['testclass', 'list', '-s', 'test-vm2'], app=self.app)
+            self.assertEqual(
+                buf.getvalue(),
+                'test-vm1:dev1  any device  *test-vm2 (required)\n'
+            )
+        self.assertAllCalled()
+
     def test_010_attach(self):
         """ Test attach action """
         self.app.expected_calls[(
