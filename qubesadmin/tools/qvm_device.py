@@ -116,10 +116,8 @@ def list_devices(args):
     # short command without (list/ls) should print just existing devices
     # short command is not a great place for introducing listing specific flags
     if getattr(args, "assignments", False):
-        # we need to check assignments for all domains since
-        # selected vm can be mentioned there as backend
         extra_lines = _load_lines(
-            args.app, [], args.devclass, actual_devices=False
+            args.app, domains, args.devclass, actual_devices=False
         )
         lines += list(extra_lines.values())
     qubesadmin.tools.print_table(
@@ -144,12 +142,15 @@ def _load_devices(app, domains, devclass, actual_devices):
 
     If `domains` is empty/`None` load all devices.
     If `actual_devices` is True only devices currently present will be included,
-     otherwise only device assignments
+     otherwise only device assignments of or to given domains
     """
     devices = set()
-    if domains:
+    selected = domains
+    if domains and actual_devices:
         ignore_errors = False
     else:
+        # we need to check assignments for all domains since
+        # selected vm can be mentioned there as backend
         ignore_errors = True
         domains = app.domains
     try:
@@ -161,8 +162,13 @@ def _load_devices(app, domains, devclass, actual_devices):
                     for dev in vm.devices[devclass].get_exposed_devices():
                         devices.add(dev)
                 else:
-                    for ass in vm.devices[devclass].get_assigned_devices():
-                        devices.add(ass.virtual_device)
+                    devices.update(
+                        ass.virtual_device
+                        for ass in vm.devices[devclass].get_assigned_devices()
+                        if not selected
+                        or vm in selected
+                        or ass.virtual_device.backend_domain in selected
+                    )
             except qubesadmin.exc.QubesVMNotFoundError:
                 if ignore_errors:
                     continue
