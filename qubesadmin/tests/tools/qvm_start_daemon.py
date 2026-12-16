@@ -765,6 +765,33 @@ global: {
         # PVH - no stubdomain
         self.skipTest("todo")
 
+    def test_043_domain_spawn_audiovm_only(self):
+        # an audio-only qube must not look at GUI features nor start
+        # a stubdomain GUI daemon
+        self.launcher.enabled_services = ["audiovm"]
+        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
+            b"0\x00test-vm class=AppVM state=Running\n"
+            b"sys-audio class=AppVM state=Running\n"
+        )
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "is_preload", None)
+        ] = b"0\x00default=True type=bool False"
+        # pylint: disable=protected-access
+        self.app._local_name = "sys-audio"
+        vm = self.app.domains["test-vm"]
+        with (
+            unittest.mock.patch.object(
+                self.launcher, "start_gui_for_stubdomain", unittest.mock.Mock()
+            ) as mock_start_stubdomain,
+            unittest.mock.patch("asyncio.ensure_future") as mock_ensure_future,
+        ):
+            self.launcher.on_domain_spawn(
+                vm, "domain-spawn", start_guid="True"
+            )
+        mock_start_stubdomain.assert_not_called()
+        mock_ensure_future.assert_not_called()
+        self.assertAllCalled()
+
     def test_044_domain_spawn_guivm(self):
         self.launcher.enabled_services = ["guivm"]
         self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
