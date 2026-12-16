@@ -429,6 +429,8 @@ class ExtractWorker3(Process):
         self.decryptor_process = None
         #: data import multiprocessing.Process instance
         self.import_process: Process | None = None
+        #: did extracting or importing any archive fail?
+        self.extract_failed = False
         #: callback reporting progress to UI
         self.progress_callback = progress_callback
         #: process (subprocess.Popen instance) feeding the data into
@@ -473,6 +475,9 @@ class ExtractWorker3(Process):
         try:
             _fix_threading_after_fork()
             self.__run__()
+            if self.extract_failed:
+                # errors already logged, remaining archives processed
+                sys.exit(1)
         except Exception:
             # Cleanup children
             for process in [self.decompressor_process,
@@ -531,7 +536,10 @@ class ExtractWorker3(Process):
         self.collect_tar_output()
         if self.tar2_process.stderr:
             self.tar2_process.stderr.close()
-        if self.tar2_process.returncode != 0:
+        if terminate or self.tar2_process.returncode != 0 or (
+                self.import_process is not None
+                and self.import_process.exitcode != 0):
+            self.extract_failed = True
             self.log.error(
                 "ERROR: unable to extract files for %s, tar "
                 "output:\n  %s",
@@ -549,6 +557,7 @@ class ExtractWorker3(Process):
                     os.path.dirname(inner_name))
             self.tar2_current_file = None
         self.tar2_process = None
+        self.import_process = None
 
     def _data_import_wrapper(self, close_fds: Iterable[int],
                              data_func: Callable[..., T],
