@@ -35,6 +35,7 @@ import operator
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -854,6 +855,26 @@ def extract_rpm(name: str, path: str, target: str) -> bool:
             ], stdin=rpm2archive.stdout, stdout=subprocess.DEVNULL) as tar:
                 pass
     if rpm2archive.returncode != 0 or tar.returncode != 0:
+        return False
+
+    # Files are used in dom0 as they are, so a template package may contain
+    # only regular files and directories. A symlink would make the steps
+    # below and qvm-template-postprocess act on a file outside the package,
+    # and a directory that can't be listed could hide one.
+    walk_errors = []
+    for dirpath, dirnames, filenames in os.walk(target,
+                                                onerror=walk_errors.append):
+        for entry in dirnames + filenames:
+            entry_path = os.path.join(dirpath, entry)
+            mode = os.lstat(entry_path).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                print(f"Package {path!r} contains "
+                      f"{os.path.relpath(entry_path, target)!r}, which is "
+                      "not a regular file or directory.", file=sys.stderr)
+                return False
+    if walk_errors:
+        print(f"Failed to check the files of package {path!r}: "
+              f"{walk_errors[0]!s}", file=sys.stderr)
         return False
 
     part_00_path = f'{target}/{PATH_PREFIX}/{name}/root.img.part.00'
