@@ -68,16 +68,16 @@ class VMCollection:
     Membership (``__contains__``, ``__iter__``, ``keys()``, ``values()``)
     reflects exclusively the VMs returned by the most recent
     ``admin.vm.List`` call.  That list is fetched on the first membership
-    query and cached; call :py:meth:`refresh_cache` to reload.
+    query and cached. Call ``refresh_cache(force=True)`` to reload.
 
     :py:meth:`get_blind` is **not** a membership operation.
     It returns (or creates) a :py:class:`~qubesadmin.vm.QubesVM` handle for
     the given name without querying the API and without registering the name
     in the membership view.  Its purpose is to provide a unique
-     :py:class:`~qubesadmin.vm.QubesVM` object for the same name on repeated
-     calls.
+    :py:class:`~qubesadmin.vm.QubesVM` object for the same name on repeated
+    calls.
     Blind objects desynced with ``vm.List`` are pruned from the internal cache
-    on the next :py:meth:`refresh_cache` call.
+    when the list is reloaded.
 
     ``del domains[name]`` removes the VM by calling ``admin.vm.Remove``.
     There is no ``__setitem__``; use
@@ -89,7 +89,7 @@ class VMCollection:
         # object cache — may contain blind objects not confirmed by vm.List
         self._vms: dict[str, QubesVM] = {}
         # names returned by the last admin.vm.List call
-        self._known_names: set[str] = set()
+        self._known_names: dict[str, None] = {}
         self._initialized: bool = False
 
     def clear_cache(self, invalidate_name: str | None=None) -> None:
@@ -97,28 +97,25 @@ class VMCollection:
         If *invalidate_name* is given, remove that object from the collection.
         """
         self._initialized = False
-        self._known_names = set()
+        self._known_names = {}
         if invalidate_name:
             self._vms.pop(invalidate_name, None)
 
-    def _ensure_cache_loaded(self) -> None:
-        """Load the VM list from qubesd if not already cached."""
-        if not self._initialized:
-            self.refresh_cache()
-
-    def refresh_cache(self) -> None:
-        """Reload the VM list from qubesd, discarding any cached data."""
+    def refresh_cache(self, force: bool = False) -> None:
+        """Load the VM list if missing or if force is true."""
+        if self._initialized and not force:
+            return
         vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
         # Handle renamed VMs
         vms_by_current_name = {vm.name: vm for vm in self._vms.values()}
-        new_known_names: set[str] = set()
+        new_known_names: dict[str, None] = {}
         for vm_data in vm_list_data.splitlines():
             vm_name, props = vm_data.decode("ascii").split(" ", 1)
             props_dict = dict(vm_prop.split("=", 1)
                               for vm_prop in props.split(" "))
             klass = props_dict["class"]
             power_state = typing.cast(PowerState, props_dict.get("state"))
-            new_known_names.add(vm_name)
+            new_known_names[vm_name] = None
             existing_vm = self._vms.get(vm_name) or\
                           vms_by_current_name.get(vm_name)
             # TODO: some generation ID (e.g. uuid), to detect VM re-creation
@@ -173,27 +170,27 @@ class VMCollection:
     def __contains__(self, item: QubesVM | str) -> bool:
         if isinstance(item, qubesadmin.vm.QubesVM):
             item = item.name
-        self._ensure_cache_loaded()
+        self.refresh_cache()
         return item in self._known_names
 
     def __delitem__(self, key: str) -> None:
         self.app.qubesd_call(key, "admin.vm.Remove")
-        self._known_names.discard(key)
+        self._known_names.pop(key, None)
         self._vms.pop(key, None)
 
     def __iter__(self) -> Generator[QubesVM, None, None]:
-        self._ensure_cache_loaded()
+        self.refresh_cache()
         for vm in sorted(self._known_names):
             yield self.get_blind(vm)
 
     def keys(self) -> Iterable[str]:
         """Get list of VM names."""
-        self._ensure_cache_loaded()
-        return self._known_names
+        self.refresh_cache()
+        return self._known_names.keys()
 
     def values(self) -> list[QubesVM]:
         """Get list of VM objects."""
-        self._ensure_cache_loaded()
+        self.refresh_cache()
         return [self.get_blind(name) for name in self._known_names]
 
 

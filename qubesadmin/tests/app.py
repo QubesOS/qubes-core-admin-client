@@ -198,19 +198,18 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
         self.assertEqual([vm.name for vm in self.app.domains], ['test-vm'])
         self.assertAllCalled()
 
-    def test_014_refresh_cache_forces_reload(self):
-        """refresh_cache() must trigger a new admin.vm.List call even if
-        already initialised."""
-        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
-            b'0\x00test-vm class=AppVM state=Running\n'
-        self.assertIn('test-vm', self.app.domains)
-        self.assertNotIn('test-vm2', self.app.domains)
-        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
-            b'0\x00test-vm2 class=AppVM state=Running\n'
-        self.app.domains.refresh_cache()
-        self.assertNotIn('test-vm', self.app.domains)
-        self.assertIn('test-vm2', self.app.domains)
-        self.assertAllCalled()
+    def test_014_refresh_cache(self):
+        """Reuse the cached list unless a refresh is forced."""
+        key = ('dom0', 'admin.vm.List', None, None)
+        self.app.expected_calls[key] = b'0\x00vm1 class=AppVM state=Running\n'
+        domains = self.app.domains
+        domains.refresh_cache()
+        self.app.expected_calls[key] = b'0\x00vm2 class=AppVM state=Running\n'
+        domains.refresh_cache()
+        self.assertEqual(list(domains.keys()), ['vm1'])
+        domains.refresh_cache(force=True)
+        self.assertEqual(list(domains.keys()), ['vm2'])
+        self.assertEqual(self.app.actual_calls, [key, key])
 
     def test_015_delitem_targeted_cleanup(self):
         """del domains[name] must remove the VM immediately without a
@@ -252,6 +251,20 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
         vm3 = self.app.domains['test-vm']
         self.assertIsNot(vm1, vm3)
         self.assertAllCalled()
+
+    def test_018_list_order(self):
+        """Keys and values follow admin.vm.List order, iteration sorts."""
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00z class=AppVM state=Running\n'
+            b'a class=AppVM state=Running\n'
+            b'm class=AppVM state=Running\n'
+        )
+        domains = self.app.domains
+        self.assertEqual(list(domains.keys()), ['z', 'a', 'm'])
+        self.assertEqual([vm.name for vm in domains.values()], ['z', 'a', 'm'])
+        self.assertEqual([vm.name for vm in domains], ['a', 'm', 'z'])
+        self.assertAllCalled()
+
 
 class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
     def setUp(self):
