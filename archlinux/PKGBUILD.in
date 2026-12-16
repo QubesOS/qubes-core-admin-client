@@ -17,6 +17,9 @@ depends=(
         'qubes-repo-templates'
         'qubes-rpm-oxide'
         )
+optdepends=(
+        'python-gobject: follow keyboard layout in KDE Plasma Wayland session'
+        )
 makedepends=(
         'make'
         'python-build'

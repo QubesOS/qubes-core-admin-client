@@ -53,5 +53,7 @@ Depends:
  python3-rpm,
  python3-tqdm,
  ${python3:Depends},
+Recommends:
+ python3-gi,
 Description: Python 3 bindings for Qubes Admin API
  Python 3 client side module for Qubes Admin API
