@@ -342,6 +342,37 @@ class TC_00_qvm_template(qubesadmin.tests.QubesTestCase):
                 ]))
                 self.assertAllCalled()
 
+    @mock.patch('subprocess.Popen')
+    def test_012_extract_rpm_file_types(self, mock_popen):
+        mock_popen.return_value.__enter__.return_value = mock_popen.return_value
+        mock_popen.return_value.returncode = 0
+        for symlink, mode, accepted in ((False, 0o755, True),
+                                        (True, 0o755, False),
+                                        (True, 0o300, False)):
+            mock_popen.reset_mock()
+            with self.subTest(symlink=symlink, mode=oct(mode)), \
+                    tempfile.NamedTemporaryFile() as fd, \
+                    tempfile.TemporaryDirectory() as dirpath:
+                # what tar leaves for a package whose root.img.part.00 is
+                # a file or a symlink, in a template directory with this mode
+                tpl_dir = dirpath + '/var/lib/qubes/vm-templates/test-vm'
+                os.makedirs(tpl_dir)
+                if symlink:
+                    os.symlink(fd.name, tpl_dir + '/root.img.part.00')
+                else:
+                    with open(tpl_dir + '/root.img.part.00', 'wb'):
+                        pass
+                os.chmod(tpl_dir, mode)
+                with mock.patch('sys.stderr', new=io.StringIO()):
+                    ret = qubesadmin.tools.qvm_template.extract_rpm(
+                        'test-vm', fd.name, dirpath)
+                self.assertEqual(ret, accepted)
+                # truncate runs only on a regular file, never on a link
+                self.assertEqual(
+                    [c.args[0][0] for c in mock_popen.call_args_list],
+                    ['rpm2archive', 'tar'] + (['truncate'] if accepted else []))
+        self.assertAllCalled()
+
     @mock.patch('qubesadmin.tools.qvm_template.get_keys_for_repos')
     def test_090_install_lock(self, mock_get_keys):
         class SuccessError(Exception):
