@@ -765,6 +765,42 @@ global: {
         # PVH - no stubdomain
         self.skipTest("todo")
 
+    def test_044_domain_spawn_guivm(self):
+        self.launcher.enabled_services = ["guivm"]
+        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
+            b"0\x00test-vm class=AppVM state=Running\n"
+            b"gui-vm class=AppVM state=Running\n"
+        )
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "is_preload", None)
+        ] = b"0\x00default=True type=bool False"
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "guivm", None)
+        ] = b"0\x00default=False type=vm gui-vm"
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.feature.CheckWithTemplate", "gui", None)
+        ] = b"0\x00True"
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "virt_mode", None)
+        ] = b"0\x00default=False type=str hvm"
+        # pylint: disable=protected-access
+        self.app._local_name = "gui-vm"
+        vm = self.app.domains["test-vm"]
+        with (
+            unittest.mock.patch.object(
+                self.launcher, "start_gui_for_stubdomain", unittest.mock.Mock()
+            ) as mock_start_stubdomain,
+            unittest.mock.patch("asyncio.ensure_future") as mock_ensure_future,
+        ):
+            self.launcher.on_domain_spawn(
+                vm, "domain-spawn", start_guid="True"
+            )
+        mock_start_stubdomain.assert_called_once_with(vm)
+        mock_ensure_future.assert_called_once_with(
+            mock_start_stubdomain.return_value
+        )
+        self.assertAllCalled()
+
     @unittest.mock.patch("subprocess.Popen")
     def test_050_get_monitor_layout1(self, proc_mock):
         proc_mock().__enter__.return_value = proc_mock()
