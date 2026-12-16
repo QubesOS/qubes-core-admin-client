@@ -333,3 +333,12 @@ class TC_01_SpecialCases(qubesadmin.tests.vm.VMTestCase):
             b"0\x00test-vm class=AppVM state=Running\n"
         self.assertEqual(vm.klass, "AppVM")
         self.assertAllCalled()
+
+    def test_021_klass_dom0(self):
+        vm = qubesadmin.vm.QubesVM(self.app, "dom0")
+        # on dom0, admin.vm.List lists all the qubes
+        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = \
+            b"0\x00test-vm class=AppVM state=Running\n" \
+            b"dom0 class=AdminVM state=Running\n"
+        self.assertEqual(vm.klass, "AdminVM")
+        self.assertAllCalled()
