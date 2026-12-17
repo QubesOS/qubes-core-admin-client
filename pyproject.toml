@@ -35,6 +35,8 @@ dev = [
     "sphinx>=3.5.3",
     "setuptools>=82.0.0",
     "black>=26.1.0",
+    "pytest>=9",
+    "pytest-asyncio>=1.3",
     "mypy>=1.19.1",
 ]
 future-dev = [  # those tools are very efficient but not packaged for major distributions yet
