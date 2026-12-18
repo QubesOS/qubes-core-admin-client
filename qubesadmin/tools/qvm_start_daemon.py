@@ -884,8 +884,8 @@ class DAEMONLauncher:
 
         try:
             if (
-                "guivm" in self.enabled_services
-                and getattr(vm, "guivm", None) != vm.app.local_name
+                "guivm" not in self.enabled_services
+                or getattr(vm, "guivm", None) != vm.app.local_name
             ):
                 return
             if not vm.features.check_with_template(
