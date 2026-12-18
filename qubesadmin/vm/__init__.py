@@ -507,10 +507,12 @@ class QubesVM(qubesadmin.base.PropertyHolder):
                 vm_list_data = self.qubesd_call(
                     self._method_dest, "admin.vm.List"
                 )
-                assert vm_list_data.count(b"\n") == 1
-                vm_name, props = vm_list_data.decode("ascii").split(" ", 1)
-                assert vm_name == self.name
-                props = props.split(" ")
+                # called on dom0, admin.vm.List lists all the qubes
+                vm_list = dict(
+                    vm_data.split(" ", 1)
+                    for vm_data in vm_list_data.decode("ascii").splitlines()
+                )
+                props = vm_list[self.name].split(" ")
                 props_dict = dict([vm_prop.split("=", 1) for vm_prop in props])
                 self._klass = props_dict["class"]
             except qubesadmin.exc.QubesDaemonAccessError:
