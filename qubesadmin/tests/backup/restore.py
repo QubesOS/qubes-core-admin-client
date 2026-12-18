@@ -17,17 +17,37 @@
 
 # pylint: disable=missing-docstring,protected-access
 
+import functools
+import io
+import multiprocessing
+import os
+import tarfile
 import tempfile
 from unittest import mock
 
 import qubesadmin.exc
 import qubesadmin.tests
 from qubesadmin.backup import BackupVM
-from qubesadmin.backup.restore import BackupRestore, BackupCanceledError
+from qubesadmin.backup.restore import BackupRestore, BackupCanceledError, \
+    ExtractWorker3, QUEUE_FINISHED
 
 
 class StopRestore(Exception):
     pass
+
+
+def tar_archive(name, data):
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode='w') as archive:
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    return output.getvalue()
+
+
+def import_and_fail(stream):
+    stream.read()
+    raise qubesadmin.exc.QubesException('import failed')
 
 
 class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
@@ -109,3 +129,42 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
 
     def test_023_restore_do_success(self):
         self.restore_do_with_error(None)
+
+    def run_extract_worker(self, files, handlers):
+        queue = multiprocessing.Queue()
+        for name, data in files:
+            path = os.path.join(self.restore.tmpdir, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'wb') as archive:
+                archive.write(data)
+            queue.put(path)
+        queue.put(QUEUE_FINISHED)
+        worker = ExtractWorker3(queue, self.restore.tmpdir, '', False,
+            progress_callback=None, handlers=handlers)
+        worker.start()
+        worker.join(60)
+        if worker.is_alive():
+            worker.terminate()
+            worker.join()
+            self.fail('extraction worker did not finish')
+        return worker.exitcode
+
+    def test_030_extract_broken_archive(self):
+        imported = os.path.join(self.restore.tmpdir, 'imported')
+        save = BackupRestore._save_qubes_xml
+        exitcode = self.run_extract_worker([
+            ('vm1/private.img.000', b'not a tar archive'),
+            ('vm2/private.img.000', tar_archive('vm2/private.img', b'data')),
+        ], {'vm1/private.img': functools.partial(save, os.devnull),
+            'vm2/private.img': functools.partial(save, imported)})
+        self.assertEqual(exitcode, 1)
+        # the archive after the broken one is still imported
+        with open(imported, 'rb') as imported_file:
+            self.assertEqual(imported_file.read(), b'data')
+
+    def test_031_extract_import_failed(self):
+        # dom0 home of an uncompressed backup is extracted with "cat"
+        exitcode = self.run_extract_worker(
+            [('dom0-home/user.000', tar_archive('user/file', b'data'))],
+            {'dom0-home/user': import_and_fail})
+        self.assertEqual(exitcode, 1)
