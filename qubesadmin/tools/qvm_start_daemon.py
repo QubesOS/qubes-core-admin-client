@@ -363,6 +363,8 @@ class KeyboardLayout:
         split_string = binary_string.split(b"\0")
         self.languages = split_string[2].decode().split(",")
         self.variants = split_string[3].decode().split(",")
+        # XKB treats a missing variant as empty
+        self.variants += [""] * (len(self.languages) - len(self.variants))
         self.options = split_string[4].decode()
         self.options = ",".join(
             opt for opt in self.options.split(",") if not opt.startswith("grp:")
@@ -372,6 +374,8 @@ class KeyboardLayout:
     def get_property(self, layout_num):
         """Return the selected keyboard layout as formatted for keyboard_layout
         property."""
+        if layout_num >= len(self.languages):
+            layout_num = 0
         return "+".join(
             [
                 self.languages[layout_num],
