@@ -24,6 +24,7 @@ import functools
 import os
 import signal
 import tempfile
+import threading
 import unittest.mock
 import re
 import asyncio
@@ -1332,3 +1333,320 @@ global: {
             ],
         )
         self.assertEqual(mock_start_gui_for_stubdomain.mock_calls, [])
+
+
+class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
+    def setUp(self):
+        super().setUp()
+        # pylint: disable-next=consider-using-with
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        self.environ = {
+            "XDG_CONFIG_HOME": os.path.join(self.tmpdir.name, "home"),
+            "XDG_CONFIG_DIRS": os.path.join(self.tmpdir.name, "etc"),
+        }
+        os.mkdir(self.environ["XDG_CONFIG_HOME"])
+        os.mkdir(self.environ["XDG_CONFIG_DIRS"])
+
+    def write_config(self, where, content):
+        with open(
+            os.path.join(self.environ[where], "kxkbrc"), "w", encoding="utf-8"
+        ) as config_file:
+            config_file.write(content)
+
+    def test_000_read_kde_config(self):
+        self.write_config(
+            "XDG_CONFIG_DIRS",
+            "[Layout]\nLayoutList=de\nModel=pc105\nOptions=ctrl:nocaps\n",
+        )
+        self.write_config(
+            "XDG_CONFIG_HOME",
+            "# comment\n[Layout]\nLayoutList=us,de\nVariantList=dvorak,\n"
+            "DisplayNames[de]=x\nUse=true\n[Other]\nLayoutList=fr\n",
+        )
+        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+            "kxkbrc", "Layout", self.environ
+        )
+        self.assertEqual(
+            config,
+            {
+                "LayoutList": "us,de",
+                "VariantList": "dvorak,",
+                "Model": "pc105",
+                "Options": "ctrl:nocaps",
+                "Use": "true",
+            },
+        )
+
+    def test_001_read_kde_config_missing(self):
+        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+            "kxkbrc", "Layout", self.environ
+        )
+        self.assertEqual(config, {})
+
+    def test_002_read_kde_config_invalid(self):
+        self.write_config("XDG_CONFIG_DIRS", "LayoutList=fr\n")
+        self.write_config("XDG_CONFIG_HOME", "[Layout]\nLayoutList=de\n")
+        with self.assertLogs("qvm-start-daemon", "WARNING"):
+            config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+                "kxkbrc", "Layout", self.environ
+            )
+        self.assertEqual(config, {"LayoutList": "de"})
+
+    def test_010_property(self):
+        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        config = {"LayoutList": "us,de", "VariantList": "dvorak,nodeadkeys"}
+        self.assertEqual(prop(["us", "de"], 0, config, {}), "us+dvorak+")
+        self.assertEqual(prop(["us", "de"], 1, config, {}), "de+nodeadkeys+")
+        config = {"LayoutList": "us,de", "VariantList": "dvorak"}
+        self.assertEqual(prop(["us", "de"], 1, config, {}), "de++")
+
+    def test_011_property_options(self):
+        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        config = {
+            "LayoutList": "us,de",
+            "Options": "grp:alt_shift_toggle,ctrl:nocaps",
+        }
+        # KWin ignores Options without ResetOldOptions
+        self.assertEqual(prop(["us", "de"], 1, config, {}), "de++")
+        self.assertEqual(
+            prop(
+                ["us", "de"], 1, config, {"XKB_DEFAULT_OPTIONS": "compose:ralt"}
+            ),
+            "de++compose:ralt",
+        )
+        config["ResetOldOptions"] = "true"
+        self.assertEqual(prop(["us", "de"], 1, config, {}), "de++ctrl:nocaps")
+
+    def test_012_property_environment(self):
+        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        environ = {"XKB_DEFAULT_LAYOUT": "fr,us", "XKB_DEFAULT_VARIANT": "bepo"}
+        self.assertEqual(prop(["fr", "us"], 0, {}, environ), "fr+bepo+")
+        # no layout configured at all: libxkbcommon default
+        self.assertEqual(prop([""], 0, {}, {}), "us++")
+
+    def test_013_property_config_not_loaded(self):
+        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        config = {"LayoutList": "fr,de", "VariantList": "bepo,"}
+        # KWin still uses the old list, do not mix in variants of the new one
+        self.assertEqual(prop(["us", "de"], 0, config, {}), "us++")
+
+    def test_014_property_invalid_index(self):
+        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        self.assertIsNone(prop(["us"], 1, {}, {}))
+        self.assertIsNone(prop([], 0, {}, {}))
+
+    def test_020_is_supported(self):
+        cls = qubesadmin.tools.qvm_start_daemon.KdeWaylandWatcher
+        env = {"WAYLAND_DISPLAY": "wayland-0", "XDG_CURRENT_DESKTOP": "KDE"}
+        with unittest.mock.patch.object(
+            qubesadmin.tools.qvm_start_daemon, "Gio", unittest.mock.Mock()
+        ):
+            self.assertTrue(cls.is_supported(env))
+            with unittest.mock.patch.dict(os.environ, env, clear=True):
+                self.assertTrue(cls.is_supported())
+            self.assertFalse(
+                cls.is_supported(
+                    {"XDG_CURRENT_DESKTOP": "KDE", "DISPLAY": ":0"}
+                )
+            )
+            self.assertFalse(
+                cls.is_supported(dict(env, XDG_CURRENT_DESKTOP="GNOME"))
+            )
+        with unittest.mock.patch.object(
+            qubesadmin.tools.qvm_start_daemon, "Gio", None
+        ):
+            self.assertFalse(cls.is_supported(env))
+
+    def make_watcher(self):
+        app = unittest.mock.Mock()
+        app.local_name = "dom0"
+        app.domains = {"dom0": unittest.mock.Mock(spec=["keyboard_layout"])}
+        watcher = qubesadmin.tools.qvm_start_daemon.KdeWaylandWatcher(
+            app, unittest.mock.Mock()
+        )
+        return watcher, app.domains["dom0"]
+
+    def test_030_update(self):
+        watcher, vm = self.make_watcher()
+        self.write_config(
+            "XDG_CONFIG_HOME",
+            "[Layout]\nLayoutList=us,de\nVariantList=dvorak,\n",
+        )
+        replies = {
+            "getLayoutsList": [
+                ("us", "", "English (Dvorak)"),
+                ("de", "", "German"),
+            ],
+            "getLayout": 0,
+        }
+        set_calls = []
+        type(vm).keyboard_layout = unittest.mock.PropertyMock(
+            side_effect=set_calls.append
+        )
+        with (
+            unittest.mock.patch.object(
+                watcher, "_call", lambda method, _type: replies[method]
+            ),
+            unittest.mock.patch.dict(os.environ, self.environ),
+        ):
+            watcher.update_keyboard_layout()
+            # repeated signal for the same layout, see #8441
+            watcher.update_keyboard_layout()
+            replies["getLayout"] = 1
+            watcher.update_keyboard_layout()
+        self.assertEqual(set_calls, ["us+dvorak+", "de++"])
+
+    def test_031_update_dbus_error(self):
+        watcher, vm = self.make_watcher()
+
+        class FakeGLibError(Exception):
+            pass
+
+        def fail(_method, _type):
+            raise FakeGLibError("org.freedesktop.DBus.Error.ServiceUnknown")
+
+        set_calls = []
+        type(vm).keyboard_layout = unittest.mock.PropertyMock(
+            side_effect=set_calls.append
+        )
+        with (
+            unittest.mock.patch.object(
+                qubesadmin.tools.qvm_start_daemon,
+                "GLib",
+                unittest.mock.Mock(Error=FakeGLibError),
+            ),
+            unittest.mock.patch.object(watcher, "_call", fail),
+        ):
+            watcher.update_keyboard_layout()
+        self.assertEqual(set_calls, [])
+        self.assertIsNone(watcher.current_layout)
+
+    def test_032_schedule_update(self):
+        watcher, _vm = self.make_watcher()
+        # pylint: disable-next=protected-access
+        watcher._schedule_update("conn", "sender", "path", "iface", "sig", ())
+        watcher.loop.call_soon_threadsafe.assert_called_once_with(
+            watcher.update_keyboard_layout
+        )
+
+    def test_033_update_invalid_layout(self):
+        watcher, vm = self.make_watcher()
+        replies = {"getLayoutsList": [], "getLayout": 0}
+        set_calls = []
+        type(vm).keyboard_layout = unittest.mock.PropertyMock(
+            side_effect=set_calls.append
+        )
+        with (
+            unittest.mock.patch.object(
+                watcher, "_call", lambda method, _type: replies[method]
+            ),
+            unittest.mock.patch.dict(os.environ, self.environ),
+            self.assertLogs("qvm-start-daemon", "WARNING"),
+        ):
+            watcher.update_keyboard_layout()
+        self.assertEqual(set_calls, [])
+        self.assertIsNone(watcher.current_layout)
+
+    def test_034_get_layouts(self):
+        watcher, _vm = self.make_watcher()
+        gio = unittest.mock.Mock()
+        glib = unittest.mock.Mock()
+        replies = {
+            "getLayoutsList": (
+                [("us", "", "English (US)"), ("de", "", "German")],
+            ),
+            "getLayout": (1,),
+        }
+
+        def call_sync(_name, _path, _iface, method, *_args):
+            reply = unittest.mock.Mock()
+            reply.unpack.return_value = replies[method]
+            return reply
+
+        watcher.bus = unittest.mock.Mock()
+        watcher.bus.call_sync.side_effect = call_sync
+        with (
+            unittest.mock.patch.object(
+                qubesadmin.tools.qvm_start_daemon, "Gio", gio
+            ),
+            unittest.mock.patch.object(
+                qubesadmin.tools.qvm_start_daemon, "GLib", glib
+            ),
+        ):
+            self.assertEqual(watcher.get_layouts(), (["us", "de"], 1))
+        self.assertEqual(
+            watcher.bus.call_sync.mock_calls,
+            [
+                unittest.mock.call(
+                    "org.kde.keyboard",
+                    "/Layouts",
+                    "org.kde.KeyboardLayouts",
+                    method,
+                    None,
+                    glib.VariantType.new.return_value,
+                    gio.DBusCallFlags.NONE,
+                    1000,
+                    None,
+                )
+                for method in ("getLayoutsList", "getLayout")
+            ],
+        )
+        self.assertEqual(
+            glib.VariantType.new.mock_calls,
+            [unittest.mock.call("(a(sss))"), unittest.mock.call("(u)")],
+        )
+
+    def test_035_start_stop(self):
+        watcher, _vm = self.make_watcher()
+        # nothing to stop yet
+        watcher.stop()
+
+        gio = unittest.mock.Mock()
+        glib = unittest.mock.Mock()
+        bus = gio.bus_get_sync.return_value
+        context = glib.MainContext.new.return_value
+        glib_loop = glib.MainLoop.new.return_value
+        running = threading.Event()
+        stopped = threading.Event()
+
+        def run():
+            running.set()
+            stopped.wait(5)
+
+        glib_loop.run.side_effect = run
+        glib_loop.quit.side_effect = stopped.set
+        with (
+            unittest.mock.patch.object(
+                qubesadmin.tools.qvm_start_daemon, "Gio", gio
+            ),
+            unittest.mock.patch.object(
+                qubesadmin.tools.qvm_start_daemon, "GLib", glib
+            ),
+        ):
+            watcher.start()
+            self.assertTrue(running.wait(5))
+            # pylint: disable=protected-access
+            gio.bus_get_sync.assert_called_once_with(gio.BusType.SESSION, None)
+            context.push_thread_default.assert_called_once_with()
+            glib.MainLoop.new.assert_called_once_with(context, False)
+            bus.signal_subscribe.assert_called_once_with(
+                "org.kde.keyboard",
+                "org.kde.KeyboardLayouts",
+                None,
+                "/Layouts",
+                None,
+                gio.DBusSignalFlags.NONE,
+                watcher._schedule_update,
+            )
+            gio.bus_watch_name_on_connection.assert_called_once_with(
+                bus,
+                "org.kde.keyboard",
+                gio.BusNameWatcherFlags.NONE,
+                watcher._schedule_update,
+                None,
+            )
+            watcher.stop()
+            self.assertFalse(watcher._thread.is_alive())
+        glib_loop.quit.assert_called_once_with()
+        context.pop_thread_default.assert_called_once_with()

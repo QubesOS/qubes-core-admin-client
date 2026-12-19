@@ -54,6 +54,8 @@ Requires:   python%{python3_pkgversion}-rpm
 Requires:   python%{python3_pkgversion}-tqdm
 Requires:   python%{python3_pkgversion}-pyxdg
 Requires:   python%{python3_pkgversion}-xlib
+# follow keyboard layout in KDE Plasma Wayland session
+Recommends: python%{python3_pkgversion}-gobject-base
 Conflicts:  qubes-core-dom0 < 4.4.1
 Conflicts:  qubes-manager < 4.3.7
 
