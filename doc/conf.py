@@ -374,7 +374,7 @@ man_pages = [
     ('manpages/qvm-firewall', 'qvm-firewall',
         u'Qubes firewall configuration', _man_pages_author, 1),
     ('manpages/qvm-kill', 'qvm-kill',
-        u'Kill the specified qube', _man_pages_author, 1),
+        u'Immediately stop a qube', _man_pages_author, 1),
     ('manpages/qvm-ls', 'qvm-ls',
         u'List VMs and various information about them', _man_pages_author, 1),
     ('manpages/qvm-notes', 'qvm-notes',

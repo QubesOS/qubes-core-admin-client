@@ -6,7 +6,7 @@
 Synopsis
 --------
 
-:command:`qvm-shutdown` [-h] [--verbose] [--quiet] [--all] [--exclude *EXCLUDE*] [--wait] [--timeout *TIMEOUT*] [*VMNAME*]
+:command:`qvm-shutdown` [-h] [--verbose] [--quiet] [--all] [--exclude *EXCLUDE*] [--wait] [--force] [--timeout *TIMEOUT*] [*VMNAME*]
 
 Options
 -------
@@ -47,8 +47,10 @@ Options
 
 .. option:: --force
 
-   force qube shutdown, regardless of whether there exist any connected domains
-   (such as those using it as network VM)
+   Allow a shutdown even when other running qubes depend on this qube, for
+   example as their NetVM or AudioVM. A running qube still receives a
+   graceful shutdown request. A paused qube is stopped immediately. To
+   stop a running qube immediately, use :manpage:`qvm-kill(1)`.
 
 .. option:: --dry-run
 
