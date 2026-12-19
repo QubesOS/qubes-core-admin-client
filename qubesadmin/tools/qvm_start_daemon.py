@@ -420,6 +420,11 @@ class XWatcher:
             xcffib.xproto.CW.EventMask,
             [xcffib.xproto.EventMask.PropertyChange],
         )
+        # keyboard layout was switched by plain XKB (e.g. grp:* option),
+        # which does not touch any root window property
+        self.ext.SelectStateEvents(
+            xcffibhelpers.XkbGroupLockMask, xcffibhelpers.XkbGroupLockMask
+        )
         self.conn.flush()
 
         # initialize state
@@ -471,8 +476,14 @@ class XWatcher:
                         )
                     else:
                         continue
+                elif isinstance(event, xcffibhelpers.XkbEvent):
+                    if event.xkbType != xcffibhelpers.XkbStateNotify:
+                        continue
+                    self.selected_layout = event.lockedGroup
+                else:
+                    continue
 
-                    self.update_keyboard_layout()
+                self.update_keyboard_layout()
         except xcffib.ConnectionException:
             callback()
 
