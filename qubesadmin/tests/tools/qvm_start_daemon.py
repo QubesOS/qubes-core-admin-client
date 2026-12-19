@@ -27,9 +27,14 @@ import tempfile
 import unittest.mock
 import re
 import asyncio
+import struct
+
+import xcffib
+import xcffib.xproto
 
 import qubesadmin.tests
 import qubesadmin.tools.qvm_start_daemon
+from qubesadmin.tools import xcffibhelpers
 from qubesadmin.tools.qvm_start_daemon import GUI_DAEMON_OPTIONS
 from qubesadmin.tools.qvm_start_daemon import (
     validator_key_sequence,
@@ -1332,3 +1337,115 @@ global: {
             ],
         )
         self.assertEqual(mock_start_gui_for_stubdomain.mock_calls, [])
+
+
+class TC_10_xwatcher(qubesadmin.tests.QubesTestCase):
+    # _XKB_RULES_NAMES: rules, model, layout, variant, options
+    rules_names = (
+        b"evdev\0pc101\0us,de\0,nodeadkeys\0grp:caps_toggle,compose:ralt\0"
+    )
+
+    @staticmethod
+    def state_notify(locked_group, xkb_type=2):
+        # xkbStateNotify from X11/extensions/XKBproto.h, 32 bytes
+        # response_type (XKB first_event), xkbType, sequence, time, deviceID
+        data = struct.pack("=BBHIB", 85, xkb_type, 1, 12345, 3)
+        # mods, baseMods, latchedMods, lockedMods, group
+        data += struct.pack("=4xB", locked_group)
+        # baseGroup, latchedGroup, lockedGroup, compatState .. compatLookupMods
+        data += struct.pack("=hhB5x", 0, 0, locked_group)
+        # ptrBtnState, changed (XkbGroupLockMask), keycode, eventType,
+        # requestMajor, requestMinor
+        data += struct.pack("=HHB3x", 0, 1 << 7, 66)
+        assert len(data) == 32
+        return xcffibhelpers.XkbEvent(xcffib.MemoryUnpacker(data))
+
+    def make_watcher(self, events):
+        watcher = qubesadmin.tools.qvm_start_daemon.XWatcher.__new__(
+            qubesadmin.tools.qvm_start_daemon.XWatcher
+        )
+        watcher.conn = unittest.mock.Mock()
+        watcher.conn.poll_for_event.side_effect = list(events) + [None]
+        watcher.current_vm = unittest.mock.Mock()
+        watcher.keyboard_layout = (
+            qubesadmin.tools.qvm_start_daemon.KeyboardLayout(self.rules_names)
+        )
+        watcher.selected_layout = 0
+        watcher.atom_xklavier = 1001
+        watcher.atom_xkb_rules = 1002
+        return watcher
+
+    def test_010_parse_state_notify(self):
+        event = self.state_notify(1)
+        self.assertEqual(event.xkbType, xcffibhelpers.XkbStateNotify)
+        self.assertEqual(event.deviceID, 3)
+        self.assertEqual(event.lockedGroup, 1)
+        self.assertEqual(event.changed, xcffibhelpers.XkbGroupLockMask)
+        self.assertEqual(event.keycode, 66)
+
+    def test_016_parse_state_notify_old_xcffib(self):
+        # xcffib 1.5 Unpacker.unpack() prepends "=" to the format itself
+        class OldUnpacker(xcffib.MemoryUnpacker):
+            def unpack(self, fmt, increment=True):
+                fmt = "=" + fmt
+                ret = struct.unpack_from(fmt, self.buf, self.offset)
+                if increment:
+                    self.offset += struct.calcsize(fmt)
+                return ret
+
+        event = self.state_notify(1)
+        data = bytes(event.unpacker.buf[:32])
+        event = xcffibhelpers.XkbEvent(OldUnpacker(data))
+        self.assertEqual(event.xkbType, xcffibhelpers.XkbStateNotify)
+        self.assertEqual(event.lockedGroup, 1)
+
+    def test_011_parse_other_xkb_event(self):
+        event = self.state_notify(1, xkb_type=6)  # NamesNotify
+        self.assertEqual(event.xkbType, 6)
+        self.assertFalse(hasattr(event, "lockedGroup"))
+
+    def test_012_select_state_events_request(self):
+        ext = xcffibhelpers.XkbExtension.__new__(xcffibhelpers.XkbExtension)
+        ext.send_request = unittest.mock.Mock()
+        ext.SelectStateEvents(
+            xcffibhelpers.XkbGroupLockMask, xcffibhelpers.XkbGroupLockMask
+        )
+        opcode, buf = ext.send_request.call_args[0]
+        self.assertEqual(opcode, 1)
+        data = buf.getvalue()
+        # header (4) + xkbSelectEventsReq fields (12) + StateNotify details (4)
+        self.assertEqual(len(data), 20)
+        self.assertEqual(
+            struct.unpack("=4xHHHHHHHH", data),
+            (0x100, 1 << 2, 0, 0, 0, 0, 1 << 7, 1 << 7),
+        )
+
+    def test_013_state_notify_updates_layout(self):
+        watcher = self.make_watcher([self.state_notify(1)])
+        watcher.event_reader(unittest.mock.Mock())
+        self.assertEqual(watcher.selected_layout, 1)
+        self.assertEqual(
+            watcher.current_vm.keyboard_layout, "de+nodeadkeys+compose:ralt"
+        )
+
+        watcher.conn.poll_for_event.side_effect = [self.state_notify(0), None]
+        watcher.event_reader(unittest.mock.Mock())
+        self.assertEqual(watcher.current_vm.keyboard_layout, "us++compose:ralt")
+
+    def test_014_state_notify_no_change_no_write(self):
+        watcher = self.make_watcher([self.state_notify(1)] * 2)
+        with unittest.mock.patch.object(
+            type(watcher.current_vm),
+            "keyboard_layout",
+            create=True,
+            new_callable=unittest.mock.PropertyMock,
+        ) as prop:
+            watcher.event_reader(unittest.mock.Mock())
+        prop.assert_called_once_with("de+nodeadkeys+compose:ralt")
+
+    def test_015_other_xkb_event_ignored(self):
+        watcher = self.make_watcher([self.state_notify(1, xkb_type=6)])
+        watcher.update_keyboard_layout = unittest.mock.Mock()
+        watcher.event_reader(unittest.mock.Mock())
+        watcher.update_keyboard_layout.assert_not_called()
+        self.assertEqual(watcher.selected_layout, 0)
