@@ -41,6 +41,10 @@ Options
    specified without :option:`--exclude`, it implies :option:`--force`,
    which bypasses this dependency check.
 
+   If a qube's shutdown times out, the command retries it once. If the retry
+   also times out, the command stops the qube immediately using the same
+   operation as :manpage:`qvm-kill(1)`.
+
 .. option:: --timeout
 
    timeout after which domains are killed when using :option:`--wait`

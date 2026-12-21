@@ -11,7 +11,9 @@ Synopsis
 Description
 -----------
 
-For a graceful shutdown, use :manpage:`qvm-shutdown(1)`.
+:command:`qvm-kill` stops a qube immediately, even if the guest OS is
+unresponsive. Pending disk writes may be lost. Use
+:manpage:`qvm-shutdown(1)` to let the guest OS shut down gracefully.
 
 Options
 -------
