@@ -1,12 +1,19 @@
 .. program:: qvm-kill
 
-:program:`qvm-kill` -- forceful shutdown of a domain
+:program:`qvm-kill` -- immediately stop a qube
 ====================================================
 
 Synopsis
 --------
 
 :command:`qvm-kill` [-h] [--verbose] [--quiet] [--all] [--exclude *EXCLUDE*] [*VMNAME* [*VMNAME* ...]]
+
+Description
+-----------
+
+:command:`qvm-kill` stops a qube immediately, even if the guest OS is
+unresponsive. Pending disk writes may be lost. Use
+:manpage:`qvm-shutdown(1)` to let the guest OS shut down gracefully.
 
 Options
 -------

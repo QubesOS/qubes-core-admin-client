@@ -53,9 +53,8 @@ parser.add_argument(
     "--force",
     action="store_true",
     default=False,
-    help="shut down even if other qubes depend on this one (e.g. as NetVM"
-    " or AudioVM); does not affect how the qube itself is shut down;"
-    " use with caution",
+    help="allow a shutdown even if other qubes depend on this one (e.g. as"
+    " NetVM or AudioVM). A paused qube is stopped immediately.",
 )
 
 parser.add_argument(
