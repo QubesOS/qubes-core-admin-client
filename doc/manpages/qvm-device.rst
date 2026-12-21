@@ -186,7 +186,11 @@ block
 
 Block device. Available options:
 
-* `frontend-dev` - device node in target domain, by default first available, starting from `xvdi`
+* ``frontend-dev`` - device name in the target qube, without the ``/dev/``
+  prefix. Use a name supported by the guest, such as ``xvdi``, ``xvdaa``, or
+  ``sda``. If omitted, the system chooses an available ``xvd`` name starting
+  at ``xvdi``. When attaching a CD-ROM to a running qube, the system tries
+  ``xvdd`` first.
 * `read-only` - attach device in read-only mode; default depends on device, if possible - attach read-write; if device itself is read-only, only read-only attach is allowed
 * `devtype` - type of device - either `disk` or `cdrom`; default: `disk`
 
