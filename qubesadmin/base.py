@@ -340,6 +340,18 @@ class PropertyHolder:
         :return: None
         """
 
+        try:
+            properties_str = self.qubesd_call(
+                self._method_dest,
+                self._method_prefix + 'GetAll',
+                None,
+                None)
+        except qubesadmin.exc.QubesDaemonNoResponseError:
+            return
+        self._cache_properties(properties_str)
+
+    def _cache_properties(self, properties_str: bytes) -> None:
+        """Populate the property cache from a property.GetAll response."""
         def unescape(line: bytes) -> Generator[int]:
             """Handle \\-escaped values, generates a list of character codes"""
             escaped = False
@@ -357,14 +369,6 @@ class PropertyHolder:
                     yield char
             assert not escaped
 
-        try:
-            properties_str = self.qubesd_call(
-                self._method_dest,
-                self._method_prefix + 'GetAll',
-                None,
-                None)
-        except qubesadmin.exc.QubesDaemonNoResponseError:
-            return
         for line in properties_str.splitlines():
             # decode newlines
             line_bytes = bytes(list(unescape(line)))

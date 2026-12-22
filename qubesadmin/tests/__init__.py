@@ -55,6 +55,10 @@ class TestVM:
 
 
 class TestVMCollection(dict):
+    def prefetch_properties(self):
+        """Test VMs already have their properties."""
+
+
     def __iter__(self):
         return iter(self.values())
 
