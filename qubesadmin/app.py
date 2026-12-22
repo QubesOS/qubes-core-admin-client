@@ -106,10 +106,41 @@ class VMCollection:
         if self._initialized and not force:
             return
         vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+        self._update_vms(vm_list_data.splitlines())
+
+    def prefetch_properties(self) -> None:
+        """Load the initial VM list and properties if the daemon allows it."""
+        if self._initialized or not self.app.cache_enabled:
+            return
+        try:
+            data = self.app.qubesd_call("dom0", "admin.vm.GetAllData")
+        except (qubesadmin.exc.QubesDaemonAccessError,
+                qubesadmin.exc.ProtocolError,
+                qubesadmin.exc.PermissionDenied):
+            return
+
+        headers = []
+        properties = {}
+        for block in data.split(b"\n\n"):
+            if not block:
+                continue
+            header, _, values = block.partition(b"\n")
+            headers.append(header)
+            if values:
+                properties[header.split(b" ", 1)[0].decode("ascii")] = values
+
+        # VM-valued properties may refer to later entries.
+        self._update_vms(headers)
+        # pylint: disable=protected-access
+        for name, values in properties.items():
+            self._vms[name]._cache_properties(values)
+
+    def _update_vms(self, headers: list[bytes]) -> None:
+        """Update membership and VM objects from admin.vm.List lines."""
         # Handle renamed VMs
         vms_by_current_name = {vm.name: vm for vm in self._vms.values()}
         new_known_names: dict[str, None] = {}
-        for vm_data in vm_list_data.splitlines():
+        for vm_data in headers:
             vm_name, props = vm_data.decode("ascii").split(" ", 1)
             props_dict = dict(vm_prop.split("=", 1)
                               for vm_prop in props.split(" "))

@@ -659,6 +659,9 @@ def main(args=None, app=None):
         domains = args.domains
     else:
         domains = args.app.domains
+        list_columns = {'NAME', 'CLASS', 'STATE'}
+        if any(col.upper() not in list_columns for col in columns):
+            domains.prefetch_properties()
 
     if args.all_domains:
         # Normally, --all means "all domains except for AdminVM".
