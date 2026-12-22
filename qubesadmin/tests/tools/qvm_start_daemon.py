@@ -30,7 +30,7 @@ import re
 import asyncio
 
 import qubesadmin.tests
-import qubesadmin.tools.qvm_start_daemon
+from qubesadmin.tools import kde_wayland, qvm_start_daemon
 from qubesadmin.tools.qvm_start_daemon import GUI_DAEMON_OPTIONS
 from qubesadmin.tools.qvm_start_daemon import (
     validator_key_sequence,
@@ -1301,9 +1301,7 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
             "# comment\n[Layout]\nLayoutList=us,de\nVariantList=dvorak,\n"
             "DisplayNames[de]=x\nUse=true\n[Other]\nLayoutList=fr\n",
         )
-        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
-            "kxkbrc", "Layout", self.environ
-        )
+        config = kde_wayland.read_kde_config("kxkbrc", "Layout", self.environ)
         self.assertEqual(
             config,
             {
@@ -1316,22 +1314,20 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         )
 
     def test_001_read_kde_config_missing(self):
-        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
-            "kxkbrc", "Layout", self.environ
-        )
+        config = kde_wayland.read_kde_config("kxkbrc", "Layout", self.environ)
         self.assertEqual(config, {})
 
     def test_002_read_kde_config_invalid(self):
         self.write_config("XDG_CONFIG_DIRS", "LayoutList=fr\n")
         self.write_config("XDG_CONFIG_HOME", "[Layout]\nLayoutList=de\n")
         with self.assertLogs("qvm-start-daemon", "WARNING"):
-            config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+            config = kde_wayland.read_kde_config(
                 "kxkbrc", "Layout", self.environ
             )
         self.assertEqual(config, {"LayoutList": "de"})
 
     def test_010_property(self):
-        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        prop = kde_wayland.kde_keyboard_layout_property
         config = {"LayoutList": "us,de", "VariantList": "dvorak,nodeadkeys"}
         self.assertEqual(prop(["us", "de"], 0, config, {}), "us+dvorak+")
         self.assertEqual(prop(["us", "de"], 1, config, {}), "de+nodeadkeys+")
@@ -1339,7 +1335,7 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         self.assertEqual(prop(["us", "de"], 1, config, {}), "de++")
 
     def test_011_property_options(self):
-        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        prop = kde_wayland.kde_keyboard_layout_property
         config = {
             "LayoutList": "us,de",
             "Options": "grp:alt_shift_toggle,ctrl:nocaps",
@@ -1356,28 +1352,28 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         self.assertEqual(prop(["us", "de"], 1, config, {}), "de++ctrl:nocaps")
 
     def test_012_property_environment(self):
-        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        prop = kde_wayland.kde_keyboard_layout_property
         environ = {"XKB_DEFAULT_LAYOUT": "fr,us", "XKB_DEFAULT_VARIANT": "bepo"}
         self.assertEqual(prop(["fr", "us"], 0, {}, environ), "fr+bepo+")
         # no layout configured at all: libxkbcommon default
         self.assertEqual(prop([""], 0, {}, {}), "us++")
 
     def test_013_property_config_not_loaded(self):
-        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        prop = kde_wayland.kde_keyboard_layout_property
         config = {"LayoutList": "fr,de", "VariantList": "bepo,"}
         # KWin still uses the old list, do not mix in variants of the new one
         self.assertEqual(prop(["us", "de"], 0, config, {}), "us++")
 
     def test_014_property_invalid_index(self):
-        prop = qubesadmin.tools.qvm_start_daemon.kde_keyboard_layout_property
+        prop = kde_wayland.kde_keyboard_layout_property
         self.assertIsNone(prop(["us"], 1, {}, {}))
         self.assertIsNone(prop([], 0, {}, {}))
 
     def test_020_is_supported(self):
-        cls = qubesadmin.tools.qvm_start_daemon.KdeWaylandWatcher
+        cls = kde_wayland.KdeWaylandWatcher
         env = {"WAYLAND_DISPLAY": "wayland-0", "XDG_CURRENT_DESKTOP": "KDE"}
         with unittest.mock.patch.object(
-            qubesadmin.tools.qvm_start_daemon, "Gio", unittest.mock.Mock()
+            kde_wayland, "Gio", unittest.mock.Mock()
         ):
             self.assertTrue(cls.is_supported(env))
             with unittest.mock.patch.dict(os.environ, env, clear=True):
@@ -1390,18 +1386,14 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
             self.assertFalse(
                 cls.is_supported(dict(env, XDG_CURRENT_DESKTOP="GNOME"))
             )
-        with unittest.mock.patch.object(
-            qubesadmin.tools.qvm_start_daemon, "Gio", None
-        ):
+        with unittest.mock.patch.object(kde_wayland, "Gio", None):
             self.assertFalse(cls.is_supported(env))
 
     def make_watcher(self):
         app = unittest.mock.Mock()
         app.local_name = "dom0"
         app.domains = {"dom0": unittest.mock.Mock(spec=["keyboard_layout"])}
-        watcher = qubesadmin.tools.qvm_start_daemon.KdeWaylandWatcher(
-            app, unittest.mock.Mock()
-        )
+        watcher = kde_wayland.KdeWaylandWatcher(app, unittest.mock.Mock())
         return watcher, app.domains["dom0"]
 
     def test_030_update(self):
@@ -1449,7 +1441,7 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         )
         with (
             unittest.mock.patch.object(
-                qubesadmin.tools.qvm_start_daemon,
+                kde_wayland,
                 "GLib",
                 unittest.mock.Mock(Error=FakeGLibError),
             ),
@@ -1504,12 +1496,8 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         watcher.bus = unittest.mock.Mock()
         watcher.bus.call_sync.side_effect = call_sync
         with (
-            unittest.mock.patch.object(
-                qubesadmin.tools.qvm_start_daemon, "Gio", gio
-            ),
-            unittest.mock.patch.object(
-                qubesadmin.tools.qvm_start_daemon, "GLib", glib
-            ),
+            unittest.mock.patch.object(kde_wayland, "Gio", gio),
+            unittest.mock.patch.object(kde_wayland, "GLib", glib),
         ):
             self.assertEqual(watcher.get_layouts(), (["us", "de"], 1))
         self.assertEqual(
@@ -1554,12 +1542,8 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
         glib_loop.run.side_effect = run
         glib_loop.quit.side_effect = stopped.set
         with (
-            unittest.mock.patch.object(
-                qubesadmin.tools.qvm_start_daemon, "Gio", gio
-            ),
-            unittest.mock.patch.object(
-                qubesadmin.tools.qvm_start_daemon, "GLib", glib
-            ),
+            unittest.mock.patch.object(kde_wayland, "Gio", gio),
+            unittest.mock.patch.object(kde_wayland, "GLib", glib),
         ):
             watcher.start()
             self.assertTrue(running.wait(5))
@@ -1587,3 +1571,49 @@ class TC_10_kde_wayland_keyboard(qubesadmin.tests.QubesTestCase):
             self.assertFalse(watcher._thread.is_alive())
         glib_loop.quit.assert_called_once_with()
         context.pop_thread_default.assert_called_once_with()
+
+
+class TC_11_display_watcher(unittest.TestCase):
+    def test_disconnect(self):
+        for kde in (True, False):
+            with (
+                self.subTest(kde=kde),
+                unittest.mock.patch.object(
+                    qvm_start_daemon.xcffib, "connect"
+                ) as connect,
+                unittest.mock.patch.object(
+                    qvm_start_daemon, "XWatcher"
+                ) as x_watcher,
+                unittest.mock.patch.object(
+                    qvm_start_daemon, "KdeWaylandWatcher"
+                ) as kde_watcher,
+            ):
+                kde_watcher.is_supported.return_value = kde
+                conn = connect.return_value
+                conn.get_file_descriptor.return_value = 42
+                loop = unittest.mock.Mock()
+                app = unittest.mock.Mock()
+                cancel = unittest.mock.Mock()
+                fd, watcher = qvm_start_daemon.watch_display(loop, app, cancel)
+                self.assertEqual(fd, 42)
+                loop.add_reader.assert_called_once_with(fd, unittest.mock.ANY)
+                reader = loop.add_reader.call_args.args[1]
+                event = object()
+                conn.poll_for_event.side_effect = [
+                    event,
+                    None,
+                    qvm_start_daemon.xcffib.ConnectionException(1),
+                ]
+                reader()
+                cancel.assert_not_called()
+                if kde:
+                    self.assertIs(watcher, kde_watcher.return_value)
+                    kde_watcher.return_value.start.assert_called_once_with()
+                    x_watcher.assert_not_called()
+                else:
+                    self.assertIsNone(watcher)
+                    x_layout = x_watcher.return_value
+                    x_layout.update_keyboard_layout.assert_called_once_with()
+                    x_layout.handle_event.assert_called_once_with(event)
+                reader()
+                cancel.assert_called_once_with()
