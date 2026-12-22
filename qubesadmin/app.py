@@ -547,6 +547,7 @@ class QubesBase(qubesadmin.base.PropertyHolder):
         dst_vm = self.domains[new_name]
         try:
             assert isinstance(dst_vm, qubesadmin.vm.QubesVM)
+            copied_addresses = {}
             for prop in src_vm.property_list():
                 # handled by admin.vm.Create call
                 if prop in (
@@ -563,7 +564,10 @@ class QubesBase(qubesadmin.base.PropertyHolder):
                 if src_vm.property_is_default(prop):
                     continue
                 try:
-                    setattr(dst_vm, prop, getattr(src_vm, prop))
+                    value = getattr(src_vm, prop)
+                    setattr(dst_vm, prop, value)
+                    if prop in ("ip", "ip6") and value:
+                        copied_addresses[prop] = value
                 except AttributeError:
                     pass
                 except qubesadmin.exc.QubesException as e:
@@ -572,6 +576,29 @@ class QubesBase(qubesadmin.base.PropertyHolder):
                     )
                     if not ignore_errors:
                         raise
+
+            if copied_addresses:
+                # an explicitly set address is not unique to the source qube
+                # anymore (QubesOS/qubes-issues#11440)
+                several = len(copied_addresses) > 1
+                dst_vm.log.warning(
+                    "'%s' has a manually set %s, which %s copied to '%s'. "
+                    "The two qubes will conflict on the network if both "
+                    "run at the same time. To give '%s' its own %s, run: %s",
+                    src_vm.name,
+                    " and ".join(
+                        "{} ({})".format(prop, value)
+                        for prop, value in copied_addresses.items()
+                    ),
+                    "were" if several else "was",
+                    dst_vm.name,
+                    dst_vm.name,
+                    "addresses" if several else "address",
+                    "; ".join(
+                        "qvm-prefs --default {} {}".format(dst_vm.name, prop)
+                        for prop in copied_addresses
+                    ),
+                )
 
             for tag in src_vm.tags:
                 if tag.startswith("created-by-"):
