@@ -59,22 +59,22 @@ def list_pools(app):
 class _Remove(argparse.Action):
     ''' Action for argument parser that removes a pool '''
 
-    def __init__(self, option_strings, dest=None, default=None, metavar=None):
+    def __init__(self, option_strings, dest, default=None, metavar=None):
         super().__init__(option_strings=option_strings,
                          dest=dest,
                          metavar=metavar,
                          default=default,
                          help='remove pool')
 
-    def __call__(self, parser, namespace, name, option_string=None):
+    def __call__(self, parser, namespace, values, option_string=None):
         setattr(namespace, 'command', 'remove')
-        setattr(namespace, 'name', name)
+        setattr(namespace, 'name', values)
 
 
 class _Add(argparse.Action):
     ''' Action for argument parser that adds a pool. '''
 
-    def __init__(self, option_strings, dest=None, default=None, metavar=None):
+    def __init__(self, option_strings, dest, default=None, metavar=None):
         super().__init__(option_strings=option_strings,
                          dest=dest,
                          metavar=metavar,
@@ -92,7 +92,7 @@ class _Add(argparse.Action):
 class _Set(qubesadmin.tools.PoolsAction):
     ''' Action for argument parser that sets pool options. '''
 
-    def __init__(self, option_strings, dest=None, default=None, metavar=None):
+    def __init__(self, option_strings, dest, default=None, metavar=None):
         super().__init__(option_strings=option_strings,
                          dest=dest,
                          metavar=metavar,
@@ -100,9 +100,9 @@ class _Set(qubesadmin.tools.PoolsAction):
                          help='modify pool (use -o to specify '
                               'modifications)')
 
-    def __call__(self, parser, namespace, name, option_string=None):
+    def __call__(self, parser, namespace, values, option_string=None):
         setattr(namespace, 'command', 'set')
-        super().__call__(parser, namespace, name, option_string)
+        super().__call__(parser, namespace, values, option_string)
 
 
 class _Options(argparse.Action):
@@ -116,9 +116,9 @@ class _Options(argparse.Action):
             default=default,
             help='comma-separated list of driver options')
 
-    def __call__(self, parser, namespace, options, option_string=None):
+    def __call__(self, parser, namespace, values, option_string=None):
         setattr(namespace, 'options',
-                dict([option.split('=', 1) for option in options.split(',')]))
+                dict([option.split('=', 1) for option in values.split(',')]))
 
 
 def get_parser():
