@@ -40,10 +40,10 @@ list
 
 | :command:`qvm-volume list` [-h] [--verbose] [--quiet] [-p *POOL_NAME*] [*VMNAME* [*VMNAME* ...]]
 
-List block devices. By default the internal devices are hidden. When the
-stdout is connected to a TTY `qvm-volume list` will print a pretty table by
-omitting redundant data. This behaviour is disabled when `--full` option is
-passed or stdout is redirected to a pipe or file.
+List storage volumes used by the selected qubes. In a terminal, if multiple
+qubes use the same volume, its ``POOL:VOLUME`` identifier appears only on the
+first row for that volume. When output is redirected to a file or pipe, each
+row includes the identifier.
 
 .. option:: -p, --pool
 
@@ -51,12 +51,12 @@ passed or stdout is redirected to a pipe or file.
 
 .. option:: --full
 
-   print domain names
+   Print the ``POOL:VOLUME`` identifier on every row, including in a terminal.
 
 .. option:: --all
 
    List volumes from all qubes. You can use :option:`--exclude` to limit the
-   qubes set. Don't forget — internal devices are hidden by default!
+   set of qubes.
 
 .. option:: --exclude
 
