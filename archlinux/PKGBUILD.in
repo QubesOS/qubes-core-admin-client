@@ -6,6 +6,8 @@ pkgdesc="This package include management tools, like qvm-*."
 arch=("x86_64")
 url="https://qubes-os.org/"
 license=('GPL')
+# not split on Arch
+provides=('qubes-core-admin-client-backup-restore')
 depends=(
         'scrypt'
         'xorg-xrandr'

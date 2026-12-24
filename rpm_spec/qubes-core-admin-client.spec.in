@@ -24,8 +24,7 @@ BuildRequires:  python%{python3_pkgversion}-build
 Requires:   python%{python3_pkgversion}-qubesadmin = %{version}
 Requires:   python%{python3_pkgversion}-yaml
 Requires:   qubes-repo-templates
-Requires:   scrypt
-Requires:   zstd
+Requires:   %{name}-backup-restore = %{version}-%{release}
 Requires:   qubes-rpm-oxide >= 0.2.3
 # rpm2archive -n
 Requires:   rpm >= 4.17
@@ -43,6 +42,18 @@ Conflicts:  qubes-gui-daemon < 4.1.7
 
 %description
 This package includes management tools, like qvm-*.
+
+%package backup-restore
+Summary:    Qubes OS backup restore tool
+Requires:   python%{python3_pkgversion}-qubesadmin = %{version}
+Requires:   scrypt
+Requires:   zstd
+# qvm-backup-restore moved from there
+Conflicts:  %{name} < %{version}-%{release}
+
+%description backup-restore
+This package includes the qvm-backup-restore tool. Install it in a template to
+use it for restoring backups in paranoid mode.
 
 %package -n python%{python3_pkgversion}-qubesadmin
 Summary:    Python%{python3_pkgversion} module qubesadmin
@@ -83,8 +94,15 @@ make -C doc DESTDIR=$RPM_BUILD_ROOT \
 %config /etc/xdg/autostart/qvm-start-daemon-kde.desktop
 %{_bindir}/qubes-*
 %{_bindir}/qvm-*
+%exclude %{_bindir}/qvm-backup-restore
 %{_mandir}/man1/qvm-*.1*
 %{_mandir}/man1/qubes*.1*
+%exclude %{_mandir}/man1/qvm-backup-restore.1*
+
+%files backup-restore
+%doc LICENSE
+%{_bindir}/qvm-backup-restore
+%{_mandir}/man1/qvm-backup-restore.1*
 
 %files -n python%{python3_pkgversion}-qubesadmin
 %{python3_sitelib}/qubesadmin-*.dist-info

@@ -299,13 +299,14 @@ class RestoreInDisposableVM:
             self.dispvm.start()
             try:
                 self.app.log.debug(
-                    "Checking for existence of qubes-core-admin-client"
+                    "Checking for existence of qvm-backup-restore"
                 )
                 self.dispvm.run("command -v qvm-backup-restore")
             except subprocess.CalledProcessError:
                 raise qubesadmin.exc.QubesException(
                     'qvm-backup-restore tool '
-                    'missing in {} template, install qubes-core-admin-client '
+                    'missing in {} template, install '
+                    'qubes-core-admin-client-backup-restore '
                     'package there'.format(
                         getattr(self.dispvm.template,
                                 'template',
@@ -338,7 +339,8 @@ class RestoreInDisposableVM:
             if exit_code == 127:
                 raise qubesadmin.exc.QubesException(
                     'qvm-backup-restore tool '
-                    'missing in {} template, install qubes-core-admin-client '
+                    'missing in {} template, install '
+                    'qubes-core-admin-client-backup-restore '
                     'package there'.format(
                         getattr(self.dispvm.template,
                                 'template',
