@@ -12,7 +12,6 @@ BuildRequires:  python%{python3_pkgversion}-pip
 BuildRequires:	python%{python3_pkgversion}-setuptools
 BuildRequires:	python%{python3_pkgversion}-devel
 BuildRequires:	python%{python3_pkgversion}-sphinx
-BuildRequires:	python%{python3_pkgversion}-dbus
 BuildRequires:	python%{python3_pkgversion}-lxml
 BuildRequires:	python%{python3_pkgversion}-xcffib
 BuildRequires:	python%{python3_pkgversion}-tqdm
@@ -46,7 +45,6 @@ This package includes management tools, like qvm-*.
 
 %package -n python%{python3_pkgversion}-qubesadmin
 Summary:    Python%{python3_pkgversion} module qubesadmin
-Requires:   python%{python3_pkgversion}-docutils
 Requires:   python%{python3_pkgversion}-lxml
 Requires:   python%{python3_pkgversion}-xcffib
 Requires:   python%{python3_pkgversion}-qubesdb

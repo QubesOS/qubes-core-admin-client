@@ -9,7 +9,6 @@ license=('GPL')
 depends=(
         'scrypt'
         'xorg-xrandr'
-        'python-setuptools'
         'python-tqdm'
         'python-xcffib'
         'python-xlib'

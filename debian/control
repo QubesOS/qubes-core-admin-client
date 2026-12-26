@@ -9,7 +9,6 @@ Build-Depends:
  python3-setuptools,
  python3-sphinx,
  python3-docutils,
- python3-dbus,
  python3-lxml,
  python3-tqdm,
  python3-yaml,
@@ -20,8 +19,6 @@ Standards-Version: 3.9.5
 Homepage: https://www.qubes-os.org/
 #Vcs-Git: git://github.com/QubesOS/qubes-core-admin-client.git
 #Vcs-Browser: https://github.com/QubesOS/qubes-core-admin-client
-X-Python-Version: >= 2.7
-X-Python3-Version: >= 3.8
 
 Package: qubes-core-admin-client
 Architecture: all
@@ -47,7 +44,6 @@ Package: python3-qubesadmin
 Architecture: all
 Depends:
  hwdata,
- python3-docutils,
  python3-lxml,
  python3-qubesdb,
  python3-rpm,
