@@ -152,11 +152,6 @@ def main(args=None, app=None):
             ', '.join(args.app.labels)))
 
     try:
-        args.app.get_vm_class(args.cls)
-    except KeyError:
-        parser.error('no such domain class: {!r}'.format(args.cls))
-
-    try:
         if args.cls == 'StandaloneVM' and 'template' in args.properties:
             # "template-based" StandaloneVM is special, as it's a clone of
             # the template
