@@ -27,7 +27,6 @@ import argparse
 import fnmatch
 import importlib
 import importlib.metadata
-import logging
 import os
 import subprocess
 import sys
@@ -210,37 +209,6 @@ class VmNameAction(QubesAction):
                     except KeyError:
                         parser.error('no such domain: {!r}'.format(vm_name))
 
-
-class RunningVmNameAction(VmNameAction):
-    ''' Action for argument parser that gets a running domain from VMNAME '''
-
-    def __init__(self, option_strings, nargs=1, dest='vmnames', help=None,
-                 **kwargs):
-        # pylint: disable=redefined-builtin
-        if help is None:
-            if nargs == argparse.OPTIONAL:
-                help = 'at most one running domain'
-            elif nargs == 1:
-                help = 'running domain name'
-            elif nargs == argparse.ZERO_OR_MORE:
-                help = 'zero or more running domains'
-            elif nargs == argparse.ONE_OR_MORE:
-                help = 'one or more running domains'
-            elif nargs > 1:
-                help = '%s running domains' % nargs
-            else:
-                raise argparse.ArgumentError(
-                    nargs, "Passed unexpected value {!s} as {!s} nargs ".format(
-                        nargs, dest))
-        super().__init__(
-            option_strings, dest=dest, help=help, nargs=nargs, **kwargs)
-
-    def parse_qubes_app(self, parser, namespace):
-        super().parse_qubes_app(parser, namespace)
-        for vm in namespace.domains:
-            if not vm.is_running():
-                parser.error_runtime("domain {!r} is not running".format(
-                    vm.name))
 
 class VMVolumeAction(QubesAction):
     ''' Action for argument parser that gets the
@@ -431,12 +399,6 @@ class QubesArgumentParser(argparse.ArgumentParser):
         :param str message: message to show
         '''
         self.exit(exit_code, '{}: error: {}\n'.format(self.prog, message))
-
-
-    @staticmethod
-    def get_loglevel_from_verbosity(namespace):
-        ''' Return loglevel calculated from quiet and verbose arguments '''
-        return (namespace.quiet - namespace.verbose) * 10 + logging.WARNING
 
 
     @staticmethod
