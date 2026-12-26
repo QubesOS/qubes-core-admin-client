@@ -98,8 +98,8 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
         values = self.app.domains.values()
         for obj in values:
             self.assertIsInstance(obj, qubesadmin.vm.QubesVM)
-        self.assertEqual(set([vm.name for vm in values]),
-            set(['test-vm', 'test-vm2']))
+        self.assertEqual({vm.name for vm in values},
+            {'test-vm', 'test-vm2'})
         self.assertAllCalled()
 
     def test_007_getitem_blind_mode(self):
