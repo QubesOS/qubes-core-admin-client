@@ -110,6 +110,7 @@ class VMCollection:
         # Handle renamed VMs
         vms_by_current_name = {vm.name: vm for vm in self._vms.values()}
         new_known_names: dict[str, None] = {}
+        # pylint: disable=protected-access
         for vm_data in vm_list_data.splitlines():
             vm_name, props = vm_data.decode("ascii").split(" ", 1)
             props_dict = dict(vm_prop.split("=", 1)
@@ -127,6 +128,9 @@ class VMCollection:
             elif existing_vm is not self._vms.get(vm_name):
                 # renamed: existing_vm was found via vms_by_current_name
                 self._vms[vm_name] = existing_vm
+            elif existing_vm._power_state_cache is None:
+                # an event may have set a newer state than the list reports
+                existing_vm._power_state_cache = power_state
         # Drop objects for VMs that no longer exist
         self._vms = {name: vm for name, vm in self._vms.items()
                      if name in new_known_names}

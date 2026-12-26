@@ -265,6 +265,42 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
         self.assertEqual([vm.name for vm in domains], ['a', 'm', 'z'])
         self.assertAllCalled()
 
+    def test_019_refresh_keeps_cached_power_state(self):
+        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = [
+            b'0\x00vm1 class=AppVM state=Running\n',
+            b'0\x00vm1 class=AppVM state=Running\n'
+            b'vm2 class=AppVM state=Halted\n',
+        ]
+        vm1 = self.app.domains['vm1']
+        dispatcher.handle('vm1', 'domain-pre-shutdown')
+        # a qube is added while qubesd still lists vm1 as running
+        dispatcher.handle(None, 'domain-add', vm='vm2')
+        self.assertIs(self.app.domains['vm1'], vm1)
+        self.assertEqual(self.app.domains['vm2'].get_power_state(), 'Halted')
+        self.assertEqual(vm1.get_power_state(), 'Halting')
+        self.assertAllCalled()
+
+    def test_020_refresh_fills_power_state_cache(self):
+        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = [
+            b'0\x00vm1 class=AppVM state=Running\n'
+            b'vm2 class=AppVM state=Halted\n',
+            b'0\x00vm1 class=AppVM state=Halted\n'
+            b'vm2 class=AppVM state=Running\n',
+        ]
+        vm1 = self.app.domains['vm1']
+        vm2 = self.app.domains['vm2']
+        # on (re)connection all cached power states are dropped, and the next
+        # list fills them for the existing objects, without CurrentState calls
+        dispatcher.handle(None, 'connection-established')
+        self.assertEqual(
+            {vm.name: vm.get_power_state() for vm in self.app.domains},
+            {'vm1': 'Halted', 'vm2': 'Running'})
+        self.assertIs(self.app.domains['vm1'], vm1)
+        self.assertIs(self.app.domains['vm2'], vm2)
+        self.assertAllCalled()
+
 
 class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
     def setUp(self):
