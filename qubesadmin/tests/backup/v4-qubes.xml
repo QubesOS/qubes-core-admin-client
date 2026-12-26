@@ -498,6 +498,9 @@
       <tags>
         <tag name="tag1"/>
         <tag name="tag2"/>
+        <tag name="guivm-sys-gui"/>
+        <tag name="audiovm-sys-audio"/>
+        <tag name="relayvm-sys-relay"/>
       </tags>
       <volume-config>
         <volume name="kernel" pool="linux-kernel" revisions_to_keep="0" vid="4.9.31-17"/>
