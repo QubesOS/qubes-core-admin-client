@@ -5135,23 +5135,13 @@ test-vm : Qubes template for fedora-31
                     'template-dummy', None)] = \
             b'0\x001'
         self.app.expected_calls[
-                ('vm2', 'admin.vm.property.Set',
-                    'default_template', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
                 ('vm2', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
             b'0\x00'
         self.app.expected_calls[
-                ('vm3', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
+                ('vm3', 'admin.vm.property.Set', 'netvm', b'')] = \
             b'0\x00'
         self.app.expected_calls[
-                ('vm3', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
-                ('vm4', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
-                ('vm4', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
+                ('vm4', 'admin.vm.property.Set', 'netvm', b'')] = \
             b'0\x00'
         self.app.expected_calls[
                 ('dom0', 'admin.property.Set', 'updatevm', b'')] = \
@@ -5163,7 +5153,7 @@ test-vm : Qubes template for fedora-31
         def deps(app, vm):
             # pylint: disable=unused-argument
             if vm == 'vm1':
-                return [(self.app.domains['vm2'], 'default_template'),
+                return [(self.app.domains['vm2'], 'template'),
                         (self.app.domains['vm3'], 'netvm')]
             if vm in ('vm2', 'vm3'):
                 return [(self.app.domains['vm4'], 'netvm')]
@@ -5226,23 +5216,13 @@ test-vm : Qubes template for fedora-31
                     'template-dummy', None)] = \
             b'0\x001'
         self.app.expected_calls[
-                ('vm2', 'admin.vm.property.Set',
-                    'default_template', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
                 ('vm2', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
             b'0\x00'
         self.app.expected_calls[
-                ('vm3', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
+                ('vm3', 'admin.vm.property.Set', 'netvm', b'')] = \
             b'0\x00'
         self.app.expected_calls[
-                ('vm3', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
-                ('vm4', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
-                ('vm4', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
+                ('vm4', 'admin.vm.property.Set', 'netvm', b'')] = \
             b'0\x00'
         self.app.expected_calls[
                 ('dom0', 'admin.property.Set', 'updatevm', b'')] = \
@@ -5254,7 +5234,7 @@ test-vm : Qubes template for fedora-31
         def deps(app, vm):
             # pylint: disable=unused-argument
             if vm == 'vm1':
-                return [(self.app.domains['vm2'], 'default_template'),
+                return [(self.app.domains['vm2'], 'template'),
                         (self.app.domains['vm3'], 'netvm')]
             if vm in ('vm2', 'vm3'):
                 return [(self.app.domains['vm4'], 'netvm')]
@@ -5324,10 +5304,6 @@ test-vm : Qubes template for fedora-31
             b'0\x00'
         self.app.expected_calls[
                 ('vm2', 'admin.vm.property.Set',
-                    'default_template', b'dummy-1')] = \
-            b'0\x00'
-        self.app.expected_calls[
-                ('vm2', 'admin.vm.property.Set',
                     'template', b'dummy-1')] = \
             b'0\x00'
         args = argparse.Namespace(
@@ -5337,7 +5313,7 @@ test-vm : Qubes template for fedora-31
         def deps(app, vm):
             # pylint: disable=unused-argument
             if vm == 'vm1':
-                return [(self.app.domains['vm2'], 'default_template')]
+                return [(self.app.domains['vm2'], 'template')]
             return []
         with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps:
             mock_deps.side_effect = deps
@@ -5354,6 +5330,321 @@ test-vm : Qubes template for fedora-31
         self.assertEqual(mock_kill.mock_calls, [
             mock.call(['--', 'vm1'], self.app)
         ])
+        self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_kill.main')
+    @mock.patch('qubesadmin.tools.qvm_remove.main')
+    @mock.patch('qubesadmin.tools.qvm_template.confirm_action')
+    def test_215_remove_purge_netvm_dependency(
+            self,
+            mock_confirm,
+            mock_remove,
+            mock_kill):
+        # sys-gw is the netvm of other qubes that are purged with it
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00tpl-gw class=TemplateVM state=Halted\n'
+            b'tpl-ws class=TemplateVM state=Halted\n'
+            b'sys-gw class=AppVM state=Halted\n'
+            b'app-ws class=AppVM state=Halted\n'
+            b'dvm-ws class=AppVM state=Halted\n'
+            b'standalone class=StandaloneVM state=Halted\n'
+            b'dummy class=TemplateVM state=Halted\n'
+        )
+        self.app.expected_calls[
+                ('dummy', 'admin.vm.feature.Get', 'template-dummy', None)] = \
+            b'0\x001'
+        for vm in ('sys-gw', 'app-ws', 'dvm-ws'):
+            self.app.expected_calls[
+                    (vm, 'admin.vm.property.Set', 'template', b'dummy')] = \
+                b'0\x00'
+        for vm, prop in (('app-ws', 'netvm'), ('dvm-ws', 'netvm'),
+                         ('standalone', 'netvm'), ('app-ws', 'default_dispvm')):
+            self.app.expected_calls[
+                    (vm, 'admin.vm.property.Set', prop, b'')] = \
+                b'0\x00'
+        # qubesd refuses a netvm that does not provide network
+        refused = ('app-ws', 'admin.vm.property.Set', 'netvm', b'dummy')
+        self.app.expected_calls[refused] = \
+            b'2\x00QubesValueError\x00\x00' \
+            b'The dummy qube does not provide network\x00'
+        args = argparse.Namespace(
+            templates=['tpl-gw', 'tpl-ws'],
+            yes=False
+        )
+        def deps(app, vm):
+            # pylint: disable=unused-argument
+            if vm == 'tpl-gw':
+                return [(self.app.domains['sys-gw'], 'template')]
+            if vm == 'tpl-ws':
+                return [(self.app.domains['app-ws'], 'template'),
+                        (self.app.domains['dvm-ws'], 'template')]
+            if vm == 'sys-gw':
+                return [(self.app.domains['app-ws'], 'netvm'),
+                        (self.app.domains['dvm-ws'], 'netvm'),
+                        (self.app.domains['standalone'], 'netvm')]
+            if vm == 'dvm-ws':
+                return [(self.app.domains['app-ws'], 'default_dispvm')]
+            return []
+        with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps, \
+                mock.patch('sys.stderr', new=io.StringIO()) as mock_err:
+            mock_deps.side_effect = deps
+            qubesadmin.tools.qvm_template.remove(args, self.app, purge=True)
+        self.assertNotIn(refused, self.app.actual_calls)
+        del self.app.expected_calls[refused]
+        self.assertIn("Property 'netvm' of 'app-ws' set to ''.",
+                      mock_err.getvalue())
+        remove_list = ['tpl-gw', 'tpl-ws', 'sys-gw', 'app-ws', 'dvm-ws',
+                       'standalone']
+        self.assertEqual(mock_confirm.mock_calls, [
+            mock.call(re_str(r'.*completely remove.*'), remove_list)
+        ] * 3)
+        self.assertEqual(mock_kill.mock_calls, [
+            mock.call(['--'] + remove_list + ['dummy'], self.app)
+        ])
+        self.assertEqual(mock_remove.mock_calls, [
+            mock.call(['--force', '--'] + remove_list + ['dummy'], self.app)
+        ])
+        self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_kill.main')
+    @mock.patch('qubesadmin.tools.qvm_remove.main')
+    @mock.patch('qubesadmin.tools.qvm_template.confirm_action')
+    def test_216_remove_purge_disposable_template(
+            self,
+            mock_confirm,
+            mock_remove,
+            mock_kill):
+        # dvm is used by the named disposable sys-disp, by disp1 that qubesd
+        # removes when it is killed, and as default_dispvm of dom0
+        vm_list = (
+            b'0\x00dom0 class=AdminVM state=Running\n'
+            b'tpl class=TemplateVM state=Halted\n'
+            b'dvm class=AppVM state=Halted\n'
+            b'sys-disp class=DispVM state=Halted\n'
+            b'app class=AppVM state=Halted\n'
+            b'dummy class=TemplateVM state=Halted\n'
+        )
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            vm_list + b'disp1 class=DispVM state=Running\n'
+        self.app.expected_calls[
+                ('dummy', 'admin.vm.feature.Get', 'template-dummy', None)] = \
+            b'0\x001'
+        self.app.expected_calls[
+                ('dvm', 'admin.vm.property.Set', 'template', b'dummy')] = \
+            b'0\x00'
+        for vm, prop in (('app', 'netvm'), ('dom0', 'default_dispvm')):
+            self.app.expected_calls[
+                    (vm, 'admin.vm.property.Set', prop, b'')] = \
+                b'0\x00'
+        for prop in ('default_dispvm', 'default_netvm'):
+            self.app.expected_calls[
+                    ('dom0', 'admin.property.Set', prop, b'')] = \
+                b'0\x00'
+        # qubesd requires a disposable template as template of a disposable
+        refused = [(vm, 'admin.vm.property.Set', 'template', b'dummy')
+                   for vm in ('disp1', 'sys-disp')]
+        for call in refused:
+            self.app.expected_calls[call] = \
+                b'2\x00QubesPropertyValueError\x00\x00' \
+                b'template for disposable must have ' \
+                b'template_for_dispvms=True\x00'
+        def kill(*_args, **_kwargs):
+            self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+                vm_list
+        mock_kill.side_effect = kill
+        args = argparse.Namespace(
+            templates=['tpl'],
+            yes=True
+        )
+        def deps(app, vm):
+            # pylint: disable=unused-argument
+            if vm == 'tpl':
+                return [(self.app.domains['dvm'], 'template')]
+            if vm == 'dvm':
+                return [(None, 'default_dispvm'),
+                        (self.app.domains['disp1'], 'template'),
+                        (self.app.domains['dom0'], 'default_dispvm'),
+                        (self.app.domains['sys-disp'], 'template')]
+            if vm == 'sys-disp':
+                return [(None, 'default_netvm'),
+                        (self.app.domains['app'], 'netvm')]
+            return []
+        with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps:
+            mock_deps.side_effect = deps
+            qubesadmin.tools.qvm_template.remove(args, self.app, purge=True)
+        for call in refused:
+            self.assertNotIn(call, self.app.actual_calls)
+            del self.app.expected_calls[call]
+        mock_confirm.assert_not_called()
+        # dom0 is kept; disposables go first, as they still use their
+        # disposable template
+        self.assertEqual(mock_kill.mock_calls, [
+            mock.call(['--', 'disp1', 'sys-disp', 'tpl', 'dvm', 'app',
+                       'dummy'], self.app)
+        ])
+        self.assertEqual(mock_remove.mock_calls, [
+            mock.call(['--force', '--', 'sys-disp', 'tpl', 'dvm', 'app',
+                       'dummy'], self.app)
+        ])
+        self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_kill.main')
+    @mock.patch('qubesadmin.tools.qvm_remove.main')
+    @mock.patch('qubesadmin.tools.qvm_template.confirm_action')
+    def test_217_remove_purge_active_template(
+            self,
+            mock_confirm,
+            mock_remove,
+            mock_kill):
+        # app still runs on tpl-old, its template is already tpl-new
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00tpl-old class=TemplateVM state=Halted\n'
+            b'tpl-new class=TemplateVM state=Halted\n'
+            b'app class=AppVM state=Running\n'
+            b'dummy class=TemplateVM state=Halted\n'
+        )
+        self.app.expected_calls[
+                ('dummy', 'admin.vm.feature.Get', 'template-dummy', None)] = \
+            b'0\x001'
+        # qubesd does not let clients change active_template, it resets it
+        # when the qube halts
+        refused = ('app', 'admin.vm.property.Set', 'active_template',
+                   b'dummy')
+        self.app.expected_calls[refused] = \
+            b'2\x00PermissionDenied\x00\x00changing this property is ' \
+            b'prohibited by qubes.ext.admin.AdminExtension\x00'
+        args = argparse.Namespace(
+            templates=['tpl-old'],
+            yes=False
+        )
+        def deps(app, vm):
+            # pylint: disable=unused-argument
+            if vm == 'tpl-old':
+                return [(self.app.domains['app'], 'active_template')]
+            return []
+        with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps:
+            mock_deps.side_effect = deps
+            qubesadmin.tools.qvm_template.remove(args, self.app, purge=True)
+        self.assertNotIn(refused, self.app.actual_calls)
+        del self.app.expected_calls[refused]
+        self.assertEqual(mock_confirm.mock_calls, [
+            mock.call(re_str(r'.*completely remove.*'), ['tpl-old', 'app'])
+        ] * 3)
+        self.assertEqual(mock_kill.mock_calls, [
+            mock.call(['--', 'tpl-old', 'app', 'dummy'], self.app)
+        ])
+        self.assertEqual(mock_remove.mock_calls, [
+            mock.call(['--force', '--', 'tpl-old', 'app', 'dummy'], self.app)
+        ])
+        self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_kill.main')
+    @mock.patch('qubesadmin.tools.qvm_remove.main')
+    @mock.patch('qubesadmin.tools.qvm_template.confirm_action')
+    def test_218_remove_disassoc_keep_dependent(
+            self,
+            mock_confirm,
+            mock_remove,
+            mock_kill):
+        # app is kept: it loses its audiovm, but keeps its own template
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00tpl class=TemplateVM state=Halted\n'
+            b'sys-audio class=AppVM state=Halted\n'
+            b'app class=AppVM state=Halted\n'
+            b'dummy class=TemplateVM state=Halted\n'
+        )
+        self.app.expected_calls[
+                ('dummy', 'admin.vm.feature.Get', 'template-dummy', None)] = \
+            b'0\x001'
+        self.app.expected_calls[
+                ('sys-audio', 'admin.vm.property.Set', 'template',
+                    b'dummy')] = \
+            b'0\x00'
+        self.app.expected_calls[
+                ('app', 'admin.vm.property.Set', 'audiovm', b'')] = \
+            b'0\x00'
+        # qubesd would accept these, but app must stay as it is otherwise
+        unwanted = [('app', 'admin.vm.property.Set', prop, b'dummy')
+                    for prop in ('audiovm', 'template')]
+        for call in unwanted:
+            self.app.expected_calls[call] = b'0\x00'
+        args = argparse.Namespace(
+            templates=['tpl', 'sys-audio'],
+            yes=False
+        )
+        def deps(app, vm):
+            # pylint: disable=unused-argument
+            if vm == 'tpl':
+                return [(self.app.domains['sys-audio'], 'template')]
+            if vm == 'sys-audio':
+                return [(self.app.domains['app'], 'audiovm')]
+            return []
+        with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps, \
+                mock.patch('sys.stderr', new=io.StringIO()) as mock_err:
+            mock_deps.side_effect = deps
+            qubesadmin.tools.qvm_template.remove(args, self.app, disassoc=True)
+        for call in unwanted:
+            self.assertNotIn(call, self.app.actual_calls)
+            del self.app.expected_calls[call]
+        self.assertEqual(mock_err.getvalue(),
+            "Property 'template' of 'sys-audio' set to 'dummy'.\n"
+            "Property 'audiovm' of 'app' set to ''.\n")
+        self.assertEqual(mock_confirm.mock_calls, [
+            mock.call(re_str(r'.*completely remove.*'), ['tpl', 'sys-audio'])
+        ])
+        self.assertEqual(mock_kill.mock_calls, [
+            mock.call(['--', 'tpl', 'sys-audio'], self.app)
+        ])
+        self.assertEqual(mock_remove.mock_calls, [
+            mock.call(['--force', '--', 'tpl', 'sys-audio'], self.app)
+        ])
+        self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_kill.main')
+    @mock.patch('qubesadmin.tools.qvm_remove.main')
+    @mock.patch('qubesadmin.tools.qvm_template.confirm_action')
+    def test_219_remove_purge_refused(
+            self,
+            mock_confirm,
+            mock_remove,
+            mock_kill):
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00tpl class=TemplateVM state=Halted\n'
+            b'app class=AppVM state=Halted\n'
+            b'dummy class=TemplateVM state=Halted\n'
+        )
+        self.app.expected_calls[
+                ('dummy', 'admin.vm.feature.Get', 'template-dummy', None)] = \
+            b'0\x001'
+        self.app.expected_calls[
+                ('app', 'admin.vm.property.Set', 'template', b'dummy')] = \
+            b'0\x00'
+        # empty reply: the call was denied, for example by qrexec policy
+        self.app.expected_calls[
+                ('dom0', 'admin.property.Set', 'updatevm', b'')] = b''
+        args = argparse.Namespace(
+            templates=['tpl'],
+            yes=True
+        )
+        def deps(app, vm):
+            # pylint: disable=unused-argument
+            if vm == 'tpl':
+                return [(self.app.domains['app'], 'template')]
+            if vm == 'app':
+                return [(None, 'updatevm')]
+            return []
+        with mock.patch('qubesadmin.utils.vm_dependencies') as mock_deps, \
+                mock.patch('sys.stderr', new=io.StringIO()) as mock_err:
+            mock_deps.side_effect = deps
+            with self.assertRaises(qubesadmin.exc.QubesException):
+                qubesadmin.tools.qvm_template.remove(
+                    args, self.app, purge=True)
+        # only the change that was made is reported, nothing is removed
+        self.assertEqual(mock_err.getvalue(),
+            "Property 'template' of 'app' set to 'dummy'.\n")
+        mock_confirm.assert_not_called()
+        mock_kill.assert_not_called()
+        mock_remove.assert_not_called()
         self.assertAllCalled()
 
     def test_220_get_keys_for_repos_success(self):

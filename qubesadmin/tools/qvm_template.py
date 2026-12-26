@@ -1668,7 +1668,9 @@ def remove(
             idx += 1
             vm = app.domains[tpl]
             for holder, prop in qubesadmin.utils.vm_dependencies(app, vm):
-                if holder is not None and holder.name not in remove_set:
+                # dom0 is kept, its reference is cleared below
+                if holder is not None and holder.klass != 'AdminVM' \
+                        and holder.name not in remove_set:
                     remove_list.append(holder.name)
                     remove_set.add(holder.name)
 
@@ -1703,20 +1705,37 @@ def remove(
         for tpl in remove_list:
             vm = app.domains[tpl]
             for holder, prop in qubesadmin.utils.vm_dependencies(app, vm):
-                if holder:
-                    setattr(holder, prop, dummy_vm)
-                    holder.template = dummy_vm
-                    print(f"Property '{prop}' of '{holder.name}' set to "
-                          f"'{dummy}'.", file=sys.stderr)
-                else:
+                if holder is None:
+                    setattr(app, prop, '')
                     print(f"Global property '{prop}' set to ''.",
                           file=sys.stderr)
-                    setattr(app, prop, '')
+                elif prop == 'template':
+                    if holder.klass == 'DispVM':
+                        # The dummy cannot be the template of a disposable
+                        continue
+                    holder.template = dummy_vm
+                    print(f"Property 'template' of '{holder.name}' set to "
+                          f"'{dummy}'.", file=sys.stderr)
+                elif prop == 'active_template':
+                    # Clients cannot change it, qubesd resets it when the
+                    # qube is halted
+                    continue
+                else:
+                    # The dummy provides no network, GUI, audio or
+                    # disposables, so clear the reference instead
+                    setattr(holder, prop, None)
+                    print(f"Property '{prop}' of '{holder.name}' set to ''.",
+                          file=sys.stderr)
         if remove_dummy:
             remove_list.append(dummy)
+        # Disposables still refer to their template, so remove them first
+        remove_list.sort(key=lambda name: app.domains[name].klass != 'DispVM')
 
     if disassoc or purge:
         qubesadmin.tools.qvm_kill.main(['--'] + remove_list, app)
+        # Killing a disposable with auto_cleanup also removes it
+        app.domains.clear_cache()
+        remove_list = [name for name in remove_list if name in app.domains]
     qubesadmin.tools.qvm_remove.main(['--force', '--'] + remove_list, app)
 
 
