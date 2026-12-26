@@ -43,7 +43,14 @@ def list_pools(args):
     ''' Lists all available pools '''
     result = [('NAME', 'DRIVER')]
     for pool in args.app.pools.values():
-        result += [(pool.name, pool.driver)]
+        try:
+            driver = pool.driver
+        except qubesadmin.exc.QubesException as exc:
+            args.app.log.warning(
+                "Cannot get info for pool %s: %s", pool.name, exc
+            )
+            driver = "(unavailable)"
+        result.append((pool.name, driver))
     qubesadmin.tools.print_table(result)
 
 

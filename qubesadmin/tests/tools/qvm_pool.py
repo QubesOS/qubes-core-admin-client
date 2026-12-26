@@ -44,6 +44,36 @@ class TC_00_qvm_pool(qubesadmin.tests.QubesTestCase):
             'pool-lvm   lvm\n')
         self.assertAllCalled()
 
+    def test_list_with_unavailable_pool(self):
+        self.app.expected_calls[("dom0", "admin.pool.List", None, None)] = (
+            b"0\x00bad-pool\ngood-pool\n"
+        )
+        self.app.expected_calls[
+            ("dom0", "admin.pool.Info", "bad-pool", None)
+        ] = b"2\x00QubesException\x00\x00Cannot open pool\x00"
+        self.app.expected_calls[
+            ("dom0", "admin.pool.Info", "good-pool", None)
+        ] = b"0\x00driver=file\n"
+
+        with (
+            qubesadmin.tests.tools.StdoutBuffer() as stdout,
+            self.assertLogs(self.app.log, level="WARNING") as warnings,
+        ):
+            self.assertEqual(
+                0, qubesadmin.tools.qvm_pool.main(["list"], app=self.app)
+            )
+
+        self.assertEqual(
+            [line.split() for line in stdout.getvalue().splitlines()],
+            [
+                ["NAME", "DRIVER"],
+                ["bad-pool", "(unavailable)"],
+                ["good-pool", "file"],
+            ],
+        )
+        self.assertIn("bad-pool: Cannot open pool", warnings.output[0])
+        self.assertAllCalled()
+
     def test_010_drivers(self):
         self.app.expected_calls[
             ('dom0', 'admin.pool.ListDrivers', None, None)] = \
