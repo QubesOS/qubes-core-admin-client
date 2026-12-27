@@ -99,6 +99,66 @@ class XkbGetStateCookie(xcffib.Cookie):
     reply_type = XkbGetStateReply
 
 
+# XKB event sub-types (xkbType field), see X11/extensions/XKB.h
+XkbStateNotify = 2
+# XKB event masks and state component masks, see X11/extensions/XKB.h
+XkbStateNotifyMask = 1 << 2
+XkbGroupLockMask = 1 << 7
+XkbUseCoreKbd = 0x100
+
+
+class XkbEvent(xcffib.Event):
+    """Helper class to parse XKB events.
+
+    All XKB events share a single X event code (the extension's first_event);
+    the actual event type is in the second byte (xkbType). Only the common
+    header is parsed for all of them; StateNotify is parsed in full, based
+    on xkbStateNotify from X11/extensions/XKBproto.h.
+
+    Formats passed to unpack() must not start with a byte order character:
+    older xcffib (e.g. 1.5) prepends "=" itself. All fields are naturally
+    aligned, so native and standard layouts are the same."""
+    # pylint: disable=too-many-instance-attributes,invalid-name
+    xge = False
+
+    def __init__(self, unpacker):
+        if isinstance(unpacker, xcffib.Protobj):
+            unpacker = xcffib.MemoryUnpacker(unpacker.pack())
+        xcffib.Event.__init__(self, unpacker)
+        base = unpacker.offset
+        self.xkbType, self.time, self.deviceID = unpacker.unpack(
+            "xB2xIB", increment=False)
+        if self.xkbType == XkbStateNotify:
+            (
+                self.xkbType,
+                self.time,
+                self.deviceID,
+                self.mods,
+                self.baseMods,
+                self.latchedMods,
+                self.lockedMods,
+                self.group,
+                self.baseGroup,
+                self.latchedGroup,
+                self.lockedGroup,
+                self.compatState,
+                self.grabMods,
+                self.compatGrabMods,
+                self.lookupMods,
+                self.compatLookupMods,
+                self.ptrBtnState,
+                self.changed,
+                self.keycode,
+                self.eventType,
+                self.requestMajor,
+                self.requestMinor,
+            ) = unpacker.unpack("xB2xIBBBBBBhhBBBBBBHHBBBB")
+        else:
+            # all X events are 32 bytes long
+            unpacker.unpack("32x")
+        self.bufsize = unpacker.offset - base
+
+
 class XkbExtension(xcffib.Extension):
     """Helper class to load and use Xkb xcffib extension; needed
     because there is not XKB support in xcffib."""
@@ -115,10 +175,34 @@ class XkbExtension(xcffib.Extension):
         return self.send_request(4, buf, XkbGetStateCookie,
                                  is_checked=is_checked)
 
+    def SelectStateEvents(self, affectState, stateDetails,
+                          deviceSpec=XkbUseCoreKbd, is_checked=False):
+        """Select StateNotify events for the given state components.
+
+        This is xkbSelectEvents (X11/extensions/XKBproto.h) limited to
+        StateNotify. Equivalent of XkbSelectEventDetails(dpy, deviceSpec,
+        XkbStateNotify, affectState, stateDetails). Note that selectAll
+        must not include StateNotify, otherwise the server ignores (and
+        rejects with BadLength) the explicit details."""
+        buf = io.BytesIO()
+        buf.write(struct.pack(
+            "=xx2xHHHHHHHH",
+            deviceSpec,
+            XkbStateNotifyMask,  # affectWhich
+            0,  # clear
+            0,  # selectAll
+            0,  # affectMap
+            0,  # map
+            affectState,
+            stateDetails,
+        ))
+        return self.send_request(1, buf, is_checked=is_checked)
+
 
 key = xcffib.ExtensionKey("XKEYBOARD")
-# this is a lie: there are events and errors types
-_events = {}
+# All XKB events share the first event code, see XkbEvent.
+_events = {0: XkbEvent}
+# XKB error types are not registered.
 _errors = {}
 
 # pylint: disable=protected-access
