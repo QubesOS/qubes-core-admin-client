@@ -522,6 +522,111 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
         )
         self.assertAllCalled()
 
+    def test_046_clone_explicit_ip_warning(self):
+        """Cloning a qube with manually set ip warns about the duplicate"""
+        self.clone_setup_common_calls('test-vm', 'new-name')
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.property.List', None, None)] += b'ip\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.property.Get', 'ip', None)] = \
+            b'0\0default=False type=str 10.137.0.50'
+        self.app.expected_calls[
+            ('new-name', 'admin.vm.property.Set', 'ip', b'10.137.0.50')] = \
+            b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00new-name class=AppVM state=Halted\n' \
+            b'test-vm class=AppVM state=Halted\n' \
+            b'test-template class=TemplateVM state=Halted\n' \
+            b'test-net class=AppVM state=Halted\n'
+        self.app.expected_calls[
+            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
+            'test-template', b'name=new-name label=red')] = b'0\x00'
+        with self.assertLogs('new-name', level='WARNING') as logs:
+            self.app.clone_vm('test-vm', 'new-name')
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('manually set ip (10.137.0.50)', logs.output[0])
+        self.assertIn('qvm-prefs --default new-name ip', logs.output[0])
+        self.assertAllCalled()
+
+    def test_047_clone_default_ip_no_warning(self):
+        """No warning when the source uses the automatic address"""
+        self.clone_setup_common_calls('test-vm', 'new-name')
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.property.List', None, None)] += b'ip\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.property.Get', 'ip', None)] = \
+            b'0\0default=True type=str 10.137.0.10'
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00new-name class=AppVM state=Halted\n' \
+            b'test-vm class=AppVM state=Halted\n' \
+            b'test-template class=TemplateVM state=Halted\n' \
+            b'test-net class=AppVM state=Halted\n'
+        self.app.expected_calls[
+            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
+            'test-template', b'name=new-name label=red')] = b'0\x00'
+        with self.assertNoLogs('new-name', level='WARNING'):
+            self.app.clone_vm('test-vm', 'new-name')
+        self.assertAllCalled()
+
+    def clone_setup_addresses(self, addresses):
+        """Add ip/ip6 to the source qube; addresses: prop -> (value, default)"""
+        self.clone_setup_common_calls('test-vm', 'new-name')
+        for prop, (value, default) in addresses.items():
+            self.app.expected_calls[
+                ('test-vm', 'admin.vm.property.List', None, None)] += \
+                prop.encode() + b'\n'
+            self.app.expected_calls[
+                ('test-vm', 'admin.vm.property.Get', prop, None)] = \
+                '0\0default={} type=str {}'.format(default, value).encode()
+            if not default:
+                self.app.expected_calls[
+                    ('new-name', 'admin.vm.property.Set', prop,
+                    value.encode())] = b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00new-name class=AppVM state=Halted\n' \
+            b'test-vm class=AppVM state=Halted\n' \
+            b'test-template class=TemplateVM state=Halted\n' \
+            b'test-net class=AppVM state=Halted\n'
+        self.app.expected_calls[
+            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
+        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
+            'test-template', b'name=new-name label=red')] = b'0\x00'
+
+    def test_048_clone_explicit_ip_and_ip6_warning(self):
+        """Both addresses manually set: a single warning naming both"""
+        self.clone_setup_addresses({
+            'ip': ('10.137.0.50', False),
+            'ip6': ('fd09:24ef:4179::a89:32', False),
+        })
+        with self.assertLogs('new-name', level='WARNING') as logs:
+            self.app.clone_vm('test-vm', 'new-name')
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn(
+            'manually set ip (10.137.0.50) and '
+            'ip6 (fd09:24ef:4179::a89:32), which were copied',
+            logs.output[0])
+        self.assertIn(
+            'qvm-prefs --default new-name ip; '
+            'qvm-prefs --default new-name ip6',
+            logs.output[0])
+        self.assertAllCalled()
+
+    def test_049_clone_explicit_ip6_only_warning(self):
+        """Only ip6 manually set: warn about ip6, not about ip"""
+        self.clone_setup_addresses({
+            'ip': ('10.137.0.10', True),
+            'ip6': ('fd09:24ef:4179::a89:32', False),
+        })
+        with self.assertLogs('new-name', level='WARNING') as logs:
+            self.app.clone_vm('test-vm', 'new-name')
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn(
+            'manually set ip6 (fd09:24ef:4179::a89:32)', logs.output[0])
+        self.assertNotIn('manually set ip (', logs.output[0])
+        self.assertAllCalled()
+
     def test_031_clone_object(self):
         self.clone_setup_common_calls('test-vm', 'new-name')
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
