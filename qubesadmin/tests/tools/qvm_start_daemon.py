@@ -1234,6 +1234,53 @@ global: {
 """,
         )
 
+    def test_073_key_sequence_requires_modifier(self):
+        for sequence in (
+            "Return",
+            "space",
+            "a",
+            "Shift-A",
+            "Ctrl-",
+            "Control_L",
+            "Alt_L",
+            "Mod2-A",
+            "Ctrl-Shift_L",
+            "Ctrl-Control_L",
+            "Alt-Shift_L",
+            "Ctrl-Caps_Lock",
+            "Ctrl-return",
+            "Ctrl-escape",
+        ):
+            with self.subTest(sequence=sequence):
+                self.assertFalse(validator_key_sequence(sequence))
+        for sequence in (
+            "Ctrl-Shift-C",
+            "CTRL-SHIFT-C",
+            "Mod4-v",
+            "none",
+            "NONE",
+            "Disable",
+        ):
+            with self.subTest(sequence=sequence):
+                self.assertTrue(validator_key_sequence(sequence))
+
+    def test_074_invalid_int_feature(self):
+        self.setup_common_args()
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.feature.Get", "gui-max-clipboard-size", None)
+        ] = b"0\x00not-an-int"
+        del self.app.expected_calls[
+            (
+                "gui-vm",
+                "admin.vm.feature.Get",
+                "gui-default-max-clipboard-size",
+                None,
+            )
+        ]
+
+        _args, config = self.run_common_args()
+        self.assertNotIn("max_clipboard_size", config)
+
     @unittest.mock.patch("qubesadmin.tools.qvm_start_daemon.get_monitor_layout")
     def test_080_connection_established(self, mock_monitor_layout):
         loop = asyncio.new_event_loop()
