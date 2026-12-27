@@ -368,7 +368,91 @@ class TC_80_Power_state_filters(qubesadmin.tests.QubesTestCase):
 
 
 class TC_90_List_with_qubesd_calls(qubesadmin.tests.QubesTestCase):
+    def test_default_bulk_listing(self):
+        """The default listing uses one daemon call for multiple VMs."""
+        call = ('dom0', 'admin.vm.GetAllData', None, None)
+        self.app.expected_calls[call] = [
+            b'0\x00vm1 class=AppVM state=Running\n'
+            b'label default=False type=label green\n'
+            b'template default=False type=vm tpl\n'
+            b'active_template default=True type=vm tpl\n'
+            b'netvm default=True type=vm \n\n'
+            b'tpl class=TemplateVM state=Halted\n'
+            b'label default=False type=label black\n'
+            b'netvm default=True type=vm \n\n']
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            qubesadmin.tools.qvm_ls.main([], app=self.app)
+        rows = stdout.getvalue().splitlines()[1:]
+        self.assertEqual([line.split() for line in rows], [
+            ['tpl', 'Halted', 'TemplateVM', 'black', '-', '-', '-'],
+            ['vm1', 'Running', 'AppVM', 'green', 'tpl', 'tpl', '-'],
+        ])
+        self.assertAllCalled()
+
+    def test_bulk_properties(self):
+        """Resolve forward references without additional calls."""
+        call = ('dom0', 'admin.vm.GetAllData', None, None)
+        self.app.expected_calls[call] = [
+            b'0\x00vm1 class=AppVM state=Running\n'
+            b'template default=False type=vm tpl\n'
+            b'kernelopts default=True type=str a\\n\\nb\\\\c\n\n'
+            b'tpl class=TemplateVM state=Halted\n'
+            b'template default=True type=vm \n\n']
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            qubesadmin.tools.qvm_ls.main(
+                ['--raw-data', '--fields', 'NAME,TEMPLATE'], app=self.app)
+        self.assertEqual(stdout.getvalue(), 'tpl|-\nvm1|tpl\n')
+        vm = self.app.domains['vm1']
+        self.assertIs(vm.template, self.app.domains['tpl'])
+        self.assertEqual(vm.kernelopts, 'a\n\nb\\c')
+        self.assertAllCalled()
+
+    def test_bulk_unavailable(self):
+        """Older daemons and denied requests fall back to List and GetAll."""
+        for error in (b'ProtocolError', b'PermissionDenied'):
+            with self.subTest(error=error):
+                app = qubesadmin.tests.QubesTest()
+                app.expected_calls = {
+                    ('dom0', 'admin.vm.GetAllData', None, None):
+                        b'2\x00' + error + b'\x00\x00unavailable\x00',
+                    ('dom0', 'admin.vm.List', None, None):
+                        b'0\x00vm1 class=AppVM state=Running\n',
+                    ('vm1', 'admin.vm.property.GetAll', None, None):
+                        b'0\x00label default=False type=label red\n',
+                }
+                with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+                    qubesadmin.tools.qvm_ls.main(
+                        ['--raw-data', '--fields', 'NAME,LABEL'], app=app)
+                self.assertEqual(stdout.getvalue(), 'vm1|red\n')
+                self.assertEqual(app.actual_calls, list(app.expected_calls))
+
+    def test_bulk_without_properties(self):
+        """A list-only VM can still use individual property calls."""
+        self.app.expected_calls = {
+            ('dom0', 'admin.vm.GetAllData', None, None):
+                b'0\x00vm1 class=AppVM state=Running\n\n',
+            ('vm1', 'admin.vm.property.GetAll', None, None): b'',
+            ('vm1', 'admin.vm.property.Get', 'label', None):
+                b'0\x00default=False type=label red',
+        }
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            qubesadmin.tools.qvm_ls.main(
+                ['--raw-data', '--fields', 'NAME,LABEL'], app=self.app)
+        self.assertEqual(stdout.getvalue(), 'vm1|red\n')
+        self.assertAllCalled()
+
+    def test_raw_list_only(self):
+        """Listing names needs only admin.vm.List."""
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+            b'0\x00vm1 class=AppVM state=Running\n')
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            qubesadmin.tools.qvm_ls.main(['--raw-list'], app=self.app)
+        self.assertEqual(stdout.getvalue(), 'vm1\n')
+        self.assertAllCalled()
+
     def test_100_list_with_status(self):
+        self.app.expected_calls[
+            ('dom0', 'admin.vm.GetAllData', None, None)] = b''
         self.app.expected_calls[
             ('dom0', 'admin.vm.List', None, None)] = \
             b'0\x00vm1 class=AppVM state=Running\n' \
@@ -499,6 +583,11 @@ class TC_100_Sort(qubesadmin.tests.QubesTestCase):
 
 
 class TC_110_Filtering(qubesadmin.tests.QubesTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app.expected_calls[
+            ('dom0', 'admin.vm.GetAllData', None, None)] = b''
+
     def test_111_filter_class(self):
         self.app.expected_calls[
             ('dom0', 'admin.vm.List', None, None)] = \
