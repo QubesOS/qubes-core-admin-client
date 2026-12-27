@@ -88,6 +88,16 @@ class VolumeData:
         return "{!s}:{!s}".format(self.pool, self.vid)
 
 
+def _format_revisions(args):
+    """Keep plain revision IDs unless verbose output was requested."""
+    if args.verbose - args.quiet < 2:
+        return args.volume.revisions
+    return [
+        f"{rev} ({timestamp.replace('T', ' ')} UTC)" if timestamp else rev
+        for rev, timestamp in args.volume.revision_timestamps.items()
+    ]
+
+
 def info_volume(args):
     """ Show info about selected volume """
     volume = args.volume
@@ -96,7 +106,7 @@ def info_volume(args):
         'snap_on_start', 'size', 'usage', 'revisions_to_keep', 'ephemeral')
     if args.property:
         if args.property == 'revisions':
-            for rev in volume.revisions:
+            for rev in _format_revisions(args):
                 print(rev)
         elif args.property == 'is_outdated':
             print(volume.is_outdated())
@@ -121,7 +131,7 @@ def info_volume(args):
         info['is_outdated'] = str(volume.is_outdated())
 
         qubesadmin.tools.print_table(info.items())
-        revisions = volume.revisions
+        revisions = _format_revisions(args)
         if revisions:
             print('List of available revisions (for revert):')
             for rev in revisions:
