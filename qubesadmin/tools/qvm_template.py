@@ -631,6 +631,11 @@ def qrexec_repoquery(
     evr_re = re.compile(r'\A[A-Za-z0-9._+~]*\Z')
     date_re = re.compile(r'\A\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{1,2}\Z')
     licence_re = re.compile(r'\A[A-Za-z0-9._+()][A-Za-z0-9._+()-]*\Z')
+    repo_files = getattr(args, 'repo_files', None)
+    enabled_repos = None
+    if repo_files is not None:
+        enabled_repos = get_enabled_repos(
+            repo_files, getattr(args, 'repos', []))
     result = []
     # FIXME: This breaks when \n is the first character of the description
     for line in stdout.split('|\n'):
@@ -662,6 +667,10 @@ def qrexec_repoquery(
                     raise ValueError
             if not re.fullmatch(name_re, reponame):
                 raise ValueError
+            if enabled_repos is not None and reponame not in enabled_repos:
+                raise ConnectionError(
+                    "qrexec call 'qubes.TemplateSearch' failed: repository "
+                    f"'{reponame}' is not enabled.")
             dlsize = int(dlsize)
             # First verify that the date does not look weird, then parse it
             if re.fullmatch(date_re, buildtime):
@@ -757,6 +766,70 @@ def qrexec_download(
                 raise ConnectionError("rpmcanon failed")
 
 
+def _read_repo_configs(repo_files: typing.List[str]) \
+        -> typing.Iterator[configparser.ConfigParser]:
+    """Parse each of the given DNF repository configuration files"""
+    for repo_file in repo_files:
+        repo_config = configparser.ConfigParser(interpolation=None)
+        repo_config.read(repo_file, encoding='utf-8')
+        yield repo_config
+
+
+def _split_repo_patterns(value: str) -> typing.List[str]:
+    """Split a DNF repo option value on commas and whitespace"""
+    return [pattern for pattern in re.split(r'\s*[,\s]\s*', value) if pattern]
+
+
+def get_enabled_repos(repo_files: typing.List[str],
+                      repos: typing.List[typing.Tuple[str, str]]) \
+        -> typing.Set[str]:
+    """List repository ids enabled in the given repo files
+
+    Applies the ``--repoid``, ``--enablerepo`` and ``--disablerepo``
+    operations the same way as DNF on the UpdateVM does, so dom0 knows
+    which repositories the UpdateVM is allowed to report results from.
+    """
+    all_repos = {}
+    for repo_config in _read_repo_configs(repo_files):
+        for repo in repo_config.sections():
+            try:
+                is_enabled = repo_config.getboolean(repo, 'enabled',
+                                                    fallback=True)
+            except ValueError:
+                is_enabled = False
+            all_repos[repo] = is_enabled
+    repoid = []
+    enablerepo = []
+    disablerepo = []
+    for operation, value in repos:
+        patterns = _split_repo_patterns(value)
+        if operation == 'repoid':
+            repoid.extend(patterns)
+        elif operation == 'enablerepo':
+            enablerepo.extend(patterns)
+        elif operation == 'disablerepo':
+            disablerepo.extend(patterns)
+
+    def matching(patterns):
+        return {repo for repo in all_repos
+                if any(fnmatch.fnmatchcase(repo, pattern)
+                       for pattern in patterns)}
+
+    if repoid:
+        # DNF4 enables --repoid and --enablerepo on top of a disabled base;
+        # --disablerepo is always subtracted afterwards.
+        return (matching(repoid) | matching(enablerepo)) \
+            - matching(disablerepo)
+    enabled = {repo for repo, is_enabled in all_repos.items()
+               if is_enabled}
+    for operation, value in repos:
+        if operation == 'enablerepo':
+            enabled |= matching(_split_repo_patterns(value))
+        elif operation == 'disablerepo':
+            enabled -= matching(_split_repo_patterns(value))
+    return enabled
+
+
 def get_keys_for_repos(repo_files: typing.List[str],
                        releasever: str) -> typing.Dict[str, str]:
     """List gpg keys
@@ -764,15 +837,13 @@ def get_keys_for_repos(repo_files: typing.List[str],
     Returns a dict reponame -> key path
     """
     keys = {}
-    for repo_file in repo_files:
-        repo_config = configparser.ConfigParser()
-        repo_config.read(repo_file)
+    for repo_config in _read_repo_configs(repo_files):
         for repo in repo_config.sections():
             try:
                 gpgkey_url = repo_config.get(repo, 'gpgkey')
             except configparser.NoOptionError:
                 continue
-            gpgkey_url = gpgkey_url.replace('$releasever', releasever)
+            gpgkey_url = _replace_dnf_vars(gpgkey_url, releasever)
             # support only file:// urls
             if gpgkey_url.startswith('file://'):
                 keys[repo] = gpgkey_url[len('file://'):]
