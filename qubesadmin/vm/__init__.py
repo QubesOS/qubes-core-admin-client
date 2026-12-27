@@ -123,6 +123,24 @@ class QubesVM(qubesadmin.base.PropertyHolder):
         """
         self.qubesd_call(self._method_dest, "admin.vm.Start")
 
+    def restart (self, force=False, kill=False):
+        """
+        Restart domain.
+
+        :return:
+        """
+        arg = ""
+        if force and kill:
+            raise TypeError("force and kill are mutually exclusive")
+        if force:
+            arg = "force"
+        elif kill:
+            arg = "kill"
+        params = [self._method_dest, "admin.vm.Restart"]
+        if arg:
+            params.append(arg)
+        self.qubesd_call(*params)
+
     def shutdown(self, force=False, wait=False):
         """
         Shutdown domain.
