@@ -2048,6 +2048,9 @@ class BackupRestore:
                 'Error extracting data, restored qubes may be incomplete: '
                 '{}'.format(extract_error)) from extract_error
 
+        if not self.options.verify_only:
+            self._restore_deferred_features(restore_info)
+
         self.log.info("-> Done.")
         if not self.options.verify_only:
             self.log.info("-> Please install updates for all the restored "
@@ -2061,6 +2064,26 @@ class BackupRestore:
         except Exception as err:  # pylint: disable=broad-except
             self.log.error('Error setting %s.%s to %s: %s',
                 vm.name, prop, value, err)
+
+    def _restore_feature(self, vm: QubesVM, feature: str,
+                         value: typing.Any) -> None:  # noqa: ANN401
+        '''Restore a single VM feature, logging exceptions'''
+        try:
+            vm.features[feature] = value
+        except Exception as err:  # pylint: disable=broad-except
+            self.log.error('Error setting %s.features[%s] to %s: %s',
+                vm.name, feature, value, err)
+
+    def _restore_deferred_features(self, restore_info: dict) -> None:
+        '''Restore features that trigger actions depending on the VM data'''
+        for vm_info in restore_info.values():
+            assert isinstance(vm_info, self.VMToRestore)
+            new_vm = vm_info.restored_vm
+            if not new_vm or isinstance(vm_info, self.Dom0ToRestore):
+                continue
+            if 'preload-dispvm-max' in vm_info.vm.features:
+                self._restore_feature(new_vm, 'preload-dispvm-max',
+                    vm_info.vm.features['preload-dispvm-max'])
 
     def _restore_vms_metadata(self, restore_info: dict) -> None:
         '''Restore VM metadata
@@ -2161,11 +2184,15 @@ class BackupRestore:
                 self._restore_property(new_vm, prop, value)
 
             for feature, value in vm.features.items():
-                try:
-                    new_vm.features[feature] = value
-                except Exception as err:  # pylint: disable=broad-except
-                    self.log.error('Error setting %s.features[%s] to %s: %s',
-                        vm.name, feature, value, err)
+                # restored after the VM data; see _restore_deferred_features
+                if feature == 'preload-dispvm-max':
+                    continue
+                # runtime features qubesd prohibits changing, e.g. in older
+                # backups; they are managed by qubesd, not restored
+                if feature in ('preload-dispvm', 'preload-dispvm-in-progress',
+                               'preload-dispvm-completed'):
+                    continue
+                self._restore_feature(new_vm, feature, value)
 
             for tag in vm.tags:
                 if tag.startswith(qubesadmin.tags.AUTO_TAG_PREFIXES):
