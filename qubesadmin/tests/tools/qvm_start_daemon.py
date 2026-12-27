@@ -28,6 +28,7 @@ import unittest.mock
 import re
 import asyncio
 
+import qubesadmin.exc
 import qubesadmin.tests
 import qubesadmin.tools.qvm_start_daemon
 from qubesadmin.tools.qvm_start_daemon import GUI_DAEMON_OPTIONS
@@ -1332,3 +1333,150 @@ global: {
             ],
         )
         self.assertEqual(mock_start_gui_for_stubdomain.mock_calls, [])
+
+
+class TC_10_kde_xwayland_scale(qubesadmin.tests.QubesTestCase):
+    def setUp(self):
+        super().setUp()
+        # pylint: disable-next=consider-using-with
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        self.environ = {
+            "XDG_CONFIG_HOME": os.path.join(self.tmpdir.name, "home"),
+            "XDG_CONFIG_DIRS": os.path.join(self.tmpdir.name, "etc"),
+        }
+        os.mkdir(self.environ["XDG_CONFIG_HOME"])
+        os.mkdir(self.environ["XDG_CONFIG_DIRS"])
+
+    def write_config(self, where, content):
+        with open(
+            os.path.join(self.environ[where], "kwinrc"), "w", encoding="utf-8"
+        ) as config_file:
+            config_file.write(content)
+
+    def test_000_read_kde_config(self):
+        self.write_config("XDG_CONFIG_DIRS", "[Xwayland]\nScale=3\nOther=x\n")
+        self.write_config(
+            "XDG_CONFIG_HOME",
+            "# comment\n[Desktops]\nNumber=1\n[Xwayland]\nScale=1.5\n"
+            "Scale[$i]=2\n",
+        )
+        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+            "kwinrc", "Xwayland", self.environ
+        )
+        self.assertEqual(config, {"Scale": "1.5", "Other": "x"})
+
+    def test_001_read_kde_config_missing(self):
+        config = qubesadmin.tools.qvm_start_daemon.read_kde_config(
+            "kwinrc", "Xwayland", self.environ
+        )
+        self.assertEqual(config, {})
+
+    def test_010_dpi_scale(self):
+        func = qubesadmin.tools.qvm_start_daemon.kde_xwayland_dpi_scale
+        # "Scaled by the system": KWin removes the key
+        self.assertEqual(func({}), 1)
+        self.assertEqual(func({"Scale": "1"}), 1)
+        # rounded down, as Plasma does for Gdk/WindowScalingFactor
+        self.assertEqual(func({"Scale": "1.25"}), 1)
+        self.assertEqual(func({"Scale": "1.75"}), 1)
+        self.assertEqual(func({"Scale": "2"}), 2)
+        self.assertEqual(func({"Scale": "2.5"}), 2)
+        # qubes support only 1 and 2
+        self.assertEqual(func({"Scale": "3"}), 2)
+        self.assertEqual(func({"Scale": "0.5"}), 1)
+        self.assertEqual(func({"Scale": "x"}), 1)
+        self.assertEqual(func({"Scale": ""}), 1)
+
+    def test_020_is_supported(self):
+        cls = qubesadmin.tools.qvm_start_daemon.KdeXwaylandScaleWatcher
+        env = {"WAYLAND_DISPLAY": "wayland-0", "XDG_CURRENT_DESKTOP": "KDE"}
+        with unittest.mock.patch.object(
+            qubesadmin.tools.qvm_start_daemon, "Gio", unittest.mock.Mock()
+        ):
+            self.assertTrue(cls.is_supported(env))
+            self.assertFalse(
+                cls.is_supported(
+                    {"XDG_CURRENT_DESKTOP": "KDE", "DISPLAY": ":0"}
+                )
+            )
+            self.assertFalse(
+                cls.is_supported(dict(env, XDG_CURRENT_DESKTOP="XFCE"))
+            )
+        with unittest.mock.patch.object(
+            qubesadmin.tools.qvm_start_daemon, "Gio", None
+        ):
+            self.assertFalse(cls.is_supported(env))
+
+    def make_watcher(self, features):
+        app = unittest.mock.Mock()
+        app.local_name = "dom0"
+        vm = unittest.mock.Mock(spec=["features"])
+        vm.features = features
+        app.domains = {"dom0": vm}
+        on_change = unittest.mock.Mock()
+        watcher = qubesadmin.tools.qvm_start_daemon.KdeXwaylandScaleWatcher(
+            app, unittest.mock.Mock(), on_change
+        )
+        return watcher, on_change
+
+    def update(self, watcher, kwinrc):
+        self.write_config("XDG_CONFIG_HOME", kwinrc)
+        with unittest.mock.patch.dict(os.environ, self.environ):
+            watcher.update_dpi_scale()
+
+    def test_030_update(self):
+        features = {}
+        watcher, on_change = self.make_watcher(features)
+        self.update(watcher, "[Xwayland]\nScale=2\n")
+        self.assertEqual(features, {"dpi.scale": 2})
+        self.assertEqual(on_change.call_count, 1)
+        # the qubes API returns feature values as strings
+        features["dpi.scale"] = "2"
+        self.update(watcher, "[Xwayland]\nScale=2.5\n")
+        self.assertEqual(on_change.call_count, 1)
+        # switched to "Scaled by the system": KWin removes the key
+        self.update(watcher, "[Desktops]\nNumber=1\n")
+        self.assertEqual(features, {"dpi.scale": 1})
+        self.assertEqual(on_change.call_count, 2)
+
+    def test_031_update_not_set_by_default(self):
+        features = {}
+        watcher, on_change = self.make_watcher(features)
+        self.update(watcher, "[Xwayland]\nScale=1\n")
+        self.update(watcher, "")
+        self.assertEqual(features, {})
+        on_change.assert_not_called()
+
+    def test_032_update_error(self):
+        features = unittest.mock.MagicMock()
+        features.get.return_value = None
+        features.__setitem__.side_effect = (
+            qubesadmin.exc.QubesDaemonAccessError("denied")
+        )
+        watcher, on_change = self.make_watcher(features)
+        self.update(watcher, "[Xwayland]\nScale=2\n")
+        on_change.assert_not_called()
+
+    def test_040_config_changed(self):
+        watcher, _ = self.make_watcher({})
+
+        def send_signal(groups):
+            args = unittest.mock.Mock()
+            args.unpack.return_value = (groups,)
+            # pylint: disable-next=protected-access
+            watcher._on_config_changed(
+                "conn",
+                ":1.5",
+                "/kwinrc",
+                "org.kde.kconfig.notify",
+                "ConfigChanged",
+                args,
+            )
+
+        send_signal({"Desktops": [b"Number"]})
+        watcher.loop.call_soon_threadsafe.assert_not_called()
+        send_signal({"Xwayland": [b"Scale"]})
+        watcher.loop.call_soon_threadsafe.assert_called_once_with(
+            watcher.update_dpi_scale
+        )

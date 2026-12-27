@@ -20,6 +20,7 @@
 
 """GUI/AUDIO daemon launcher tool"""
 
+import configparser
 import os
 import signal
 import subprocess
@@ -29,6 +30,7 @@ import logging
 import re
 import functools
 import sys
+import threading
 import xcffib
 import xcffib.xproto  # pylint: disable=unused-import
 
@@ -43,6 +45,16 @@ from qubesadmin.tools import xcffibhelpers
 from Xlib import X, XK
 from Xlib.display import Display
 from Xlib.error import DisplayConnectionError
+
+# GLib/Gio is needed only to follow the Xwayland scale in a KDE Plasma
+# Wayland session, see KdeXwaylandScaleWatcher
+try:
+    import gi
+
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+except (ImportError, ValueError):
+    Gio = GLib = None
 
 GUI_DAEMON_PATH = "/usr/bin/qubes-guid"
 PACAT_DAEMON_PATH = "/usr/bin/pacat-simple-vchan"
@@ -475,6 +487,190 @@ class XWatcher:
                     self.update_keyboard_layout()
         except xcffib.ConnectionException:
             callback()
+
+
+def read_kde_config(name, group, environ=None):
+    """Read one group of a KDE (KConfig) file the way KDE merges it: files
+    in XDG_CONFIG_DIRS first (most important one last), then the user's
+    file in XDG_CONFIG_HOME. Return a dict of the group's keys."""
+    if environ is None:
+        environ = os.environ
+    config_home = environ.get("XDG_CONFIG_HOME") or os.path.join(
+        environ.get("HOME") or os.path.expanduser("~"), ".config"
+    )
+    config_dirs = (environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+    paths = [os.path.join(d, name) for d in reversed(config_dirs) if d]
+    paths.append(os.path.join(config_home, name))
+
+    result = {}
+    for path in paths:
+        config = configparser.ConfigParser(
+            interpolation=None,
+            strict=False,
+            delimiters=("=",),
+            comment_prefixes=("#",),
+            allow_no_value=True,
+        )
+        config.optionxform = str  # KConfig keys are case-sensitive
+        try:
+            if not config.read(path, encoding="utf-8"):
+                continue
+        except (configparser.Error, UnicodeDecodeError) as e:
+            log.warning("Failed to parse %s: %s", path, e)
+            continue
+        if config.has_section(group):
+            for key, value in config.items(group):
+                # skip localized and $-flagged variants, like Key[de]
+                if "[" not in key:
+                    result[key] = value or ""
+    return result
+
+
+# values of the dpi.scale feature that qubes support
+DPI_SCALE_MIN = 1
+DPI_SCALE_MAX = 2
+
+
+def kde_xwayland_dpi_scale(config):
+    """Return the dpi.scale value matching KWin's Xwayland scale.
+
+    :param config: [Xwayland] group of kwinrc, from read_kde_config()
+
+    With "Legacy Applications (X11): Apply scaling themselves" (the
+    default), KWin gives Xwayland clients, qubes-guid included, the native
+    pixel size of the outputs, and expects them to scale their content by
+    [Xwayland] Scale, the largest output scale. With "Scaled by the system"
+    KWin removes that key and scales X11 windows itself, so qubes must not
+    scale again.
+
+    Plasma rounds this scale down for GTK's Gdk/WindowScalingFactor (see
+    kde-gtk-config), and so do we.
+    """
+    try:
+        scale = float(config.get("Scale") or 1)
+    except ValueError:
+        log.warning("Invalid Xwayland scale %r in kwinrc", config.get("Scale"))
+        scale = 1
+    return max(DPI_SCALE_MIN, min(DPI_SCALE_MAX, int(scale)))
+
+
+class KdeXwaylandScaleWatcher:
+    """Follow the Xwayland scale in a KDE Plasma Wayland session.
+
+    KWin writes it to kwinrc ([Xwayland] Scale) whenever the output scales
+    or the legacy X11 applications setting change, and announces the change
+    with the org.kde.kconfig.notify.ConfigChanged D-Bus signal. Set the
+    dpi.scale feature of this GUI VM to match, so that qubes render their
+    windows at the same scale as the rest of the desktop.
+
+    D-Bus signals arrive on a GLib main loop in a separate thread; the
+    feature is updated from the asyncio loop.
+    """
+
+    INTERFACE = "org.kde.kconfig.notify"
+    SIGNAL = "ConfigChanged"
+    OBJECT_PATH = "/kwinrc"
+
+    def __init__(self, app, loop, on_change=None):
+        """
+        :param app: Qubes() object
+        :param loop: asyncio loop to update the feature from
+        :param on_change: called after the dpi.scale feature was changed
+        """
+        self.app = app
+        self.current_vm = self.app.domains[self.app.local_name]
+        self.loop = loop
+        self.on_change = on_change
+        self.bus = None
+        self._glib_loop = None
+        self._thread = None
+
+    @staticmethod
+    def is_supported(environ=None):
+        """Whether this is a KDE Plasma Wayland session we can watch"""
+        if environ is None:
+            environ = os.environ
+        desktops = environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+        return (
+            Gio is not None
+            and bool(environ.get("WAYLAND_DISPLAY"))
+            and "KDE" in desktops
+        )
+
+    def start(self):
+        """Connect to the session bus and start watching for changes"""
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        ready = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run_glib_loop,
+            args=(ready,),
+            name="kde-xwayland-scale",
+            daemon=True,
+        )
+        self._thread.start()
+        ready.wait()
+
+    def stop(self):
+        """Stop the GLib loop thread"""
+        if self._glib_loop is not None:
+            self._glib_loop.quit()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+    def _run_glib_loop(self, ready):
+        """Subscribe to kwinrc change signals and dispatch them, in own
+        thread"""
+        context = GLib.MainContext.new()
+        context.push_thread_default()
+        try:
+            self._glib_loop = GLib.MainLoop.new(context, False)
+            self.bus.signal_subscribe(
+                None,  # any sender: KConfig broadcasts it
+                self.INTERFACE,
+                self.SIGNAL,
+                self.OBJECT_PATH,
+                None,
+                Gio.DBusSignalFlags.NONE,
+                self._on_config_changed,
+            )
+        finally:
+            ready.set()
+        self._glib_loop.run()
+        context.pop_thread_default()
+
+    def _on_config_changed(self, _conn, _sender, _path, _iface, _signal, args):
+        """D-Bus callback: if the Xwayland group of kwinrc changed, update
+        the feature from the asyncio loop"""
+        try:
+            (groups,) = args.unpack()
+        except (AttributeError, TypeError, ValueError):
+            groups = None
+        if groups is not None and "Xwayland" not in groups:
+            return
+        self.loop.call_soon_threadsafe(self.update_dpi_scale)
+
+    def update_dpi_scale(self):
+        """Set the dpi.scale feature of this GUI VM to match KWin"""
+        scale = kde_xwayland_dpi_scale(read_kde_config("kwinrc", "Xwayland"))
+        try:
+            current = self.current_vm.features.get("dpi.scale", None)
+        except qubesadmin.exc.QubesException as e:
+            log.warning("Cannot read the dpi.scale feature: %s", e)
+            return
+        if current is None and scale == DPI_SCALE_MIN:
+            # do not override what users set up in their qubes themselves,
+            # unless there is a reason to
+            return
+        if current == str(scale):
+            return
+        log.info("Setting dpi.scale to %d to match KWin", scale)
+        try:
+            self.current_vm.features["dpi.scale"] = scale
+        except qubesadmin.exc.QubesException as e:
+            log.warning("Cannot set the dpi.scale feature: %s", e)
+            return
+        if self.on_change is not None:
+            self.on_change()
 
 
 def get_monitor_layout():
@@ -1192,6 +1388,7 @@ def main():
                 signal.SIGHUP, launcher.send_monitor_layout_all
             )
 
+            scale_watcher = None
             if "guivm" in enabled_services:
                 conn = xcffib.connect()
                 x_watcher = XWatcher(conn, args.app)
@@ -1201,6 +1398,13 @@ def main():
                 )
                 x_watcher.update_keyboard_layout()
 
+                if KdeXwaylandScaleWatcher.is_supported():
+                    scale_watcher = KdeXwaylandScaleWatcher(
+                        args.app, loop, launcher.send_monitor_layout_all
+                    )
+                    scale_watcher.start()
+                    scale_watcher.update_dpi_scale()
+
             try:
                 loop.run_until_complete(events_listener)
             except asyncio.CancelledError:
@@ -1208,6 +1412,8 @@ def main():
 
             if "guivm" in enabled_services:
                 loop.remove_reader(x_fd)
+            if scale_watcher is not None:
+                scale_watcher.stop()
 
             loop.stop()
             loop.run_forever()
