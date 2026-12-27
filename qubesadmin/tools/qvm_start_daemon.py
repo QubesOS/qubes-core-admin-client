@@ -56,6 +56,7 @@ def validator_key_sequence(sequence: str) -> bool:
         return False
     if sequence.lower() in ["none", "disable"]:
         return True
+    has_modifier = False
     while "-" in sequence:
         modifier, sequence = sequence.split("-", 1)
         if not modifier.lower() in [
@@ -68,13 +69,24 @@ def validator_key_sequence(sequence: str) -> bool:
             "mod4",
         ]:
             return False
+        if modifier.lower() in ["ctrl", "alt", "mod1", "mod3", "mod4"]:
+            has_modifier = True
+    keysym = XK.string_to_keysym(sequence)
+    # Standard modifier keysyms are 0xffe1 (Shift_L) to 0xffee (Hyper_R).
+    if not has_modifier or keysym == X.NoSymbol or 0xFFE1 <= keysym <= 0xFFEE:
+        return False
     try:
         display = Display()
-        result = display.keysym_to_keycode(XK.string_to_keysym(sequence))
+        result = display.keysym_to_keycode(keysym)
+        # Modifier keysyms (Shift_L, Control_L, Caps_Lock, Super_L, ...)
+        # sit in the modifier mapping, and must not be the trigger key.
+        is_modifier = any(
+            result in row for row in display.get_modifier_mapping()
+        )
         display.close()
-        return result != X.NoSymbol
     except DisplayConnectionError:
         return False
+    return result != X.NoSymbol and not is_modifier
 
 
 def validator_trayicon_mode(mode: str) -> bool:
@@ -222,13 +234,16 @@ def retrieve_gui_daemon_options(vm, guivm):
         if kind == "bool":
             value = bool(feature_value)
         elif kind == "int":
-            value = int(feature_value)
+            try:
+                value = int(feature_value)
+            except ValueError:
+                value = None
         elif kind == "str":
             value = feature_value
         else:
             assert False, kind
 
-        if not validator(value):
+        if value is None or not validator(value):
             message = (
                 f"{vm.name}: Ignoring invalid feature:\n"
                 f"{feature}={feature_value}"
