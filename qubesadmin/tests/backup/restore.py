@@ -130,6 +130,105 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
     def test_023_restore_do_success(self):
         self.restore_do_with_error(None)
 
+    def _preload_restore_info(self, features, calls=None):
+        vm = BackupVM()
+        vm.name = 'dvm'
+        vm.label = 'red'
+        vm.features = features
+        restore_info = {'dvm': BackupRestore.VMToRestore(vm)}
+        restored = mock.MagicMock()
+        restored.name = 'dvm'
+        restored.tags = set()
+        restored.properties = {}
+        restored.volumes = {}
+        if calls is None:
+            restored.features = {}
+        else:
+            restored.features = self._observed_features(calls)
+        self.app.add_new_vm = mock.Mock(return_value=restored)
+        self.app.domains = {'dvm': restored}
+        return restore_info, restored
+
+    @staticmethod
+    def _observed_features(calls):
+        class ObservedDict(dict):
+            def __setitem__(self, key, value):
+                calls.append('feature:' + key)
+                super().__setitem__(key, value)
+
+        return ObservedDict()
+
+    def _restore_do_preload(self, restore_info, restore_data=None):
+        with mock.patch.object(self.restore, 'check_disk_space'), \
+                mock.patch.object(self.restore, 'restore_info_verify',
+                                  side_effect=lambda info: info), \
+                mock.patch.object(self.restore, '_restore_vm_data',
+                                  side_effect=restore_data):
+            self.restore.restore_do(restore_info)
+
+    def test_024_preload_feature_restored_after_data(self):
+        calls = []
+        restore_info, restored = self._preload_restore_info(
+            {'preload-dispvm-max': '1'}, calls)
+        self._restore_do_preload(restore_info,
+            restore_data=lambda **kw: calls.append('data'))
+        self.assertEqual(calls, ['data', 'feature:preload-dispvm-max'])
+        self.assertEqual(restored.features, {'preload-dispvm-max': '1'})
+
+    def test_025_preload_feature_not_restored_in_verify_only(self):
+        calls = []
+        restore_info, restored = self._preload_restore_info(
+            {'preload-dispvm-max': '1'}, calls)
+        backup_vm = mock.MagicMock()
+        backup_vm.name = 'dvm'
+        backup_vm.tags = set()
+        backup_vm.properties = {}
+        backup_vm.volumes = {}
+        backup_vm.features = self._observed_features(calls)
+        self.restore.backup_app.domains = {'dvm': backup_vm}
+        self.restore.options.verify_only = True
+        self._restore_do_preload(restore_info)
+        self.assertEqual(calls, [])
+        self.assertNotIn('preload-dispvm-max', backup_vm.features)
+        self.assertNotIn('preload-dispvm-max', restored.features)
+
+    def test_026_preload_feature_not_restored_for_dom0(self):
+        vm = BackupVM()
+        vm.name = 'dom0'
+        vm.label = 'red'
+        vm.features = {'preload-dispvm-max': '1'}
+        vm_info = BackupRestore.Dom0ToRestore(vm)
+        vm_info.restored_vm = mock.MagicMock()
+        vm_info.restored_vm.features = {}
+        self.restore._restore_deferred_features({'dom0': vm_info})
+        self.assertNotIn('preload-dispvm-max', vm_info.restored_vm.features)
+
+    def test_027_runtime_preload_features_skipped(self):
+        restore_info, restored = self._preload_restore_info({
+            'preload-dispvm-max': '1',
+            'preload-dispvm': 'disp123',
+            'preload-dispvm-in-progress': True,
+            'preload-dispvm-completed': True,
+            'preload-dispvm-delay': '3',
+        })
+        self._restore_do_preload(restore_info)
+        self.assertEqual(dict(restored.features), {
+            'preload-dispvm-max': '1',
+            'preload-dispvm-delay': '3',
+        })
+
+    def test_028_preload_feature_not_restored_on_extract_error(self):
+        calls = []
+        restore_info, restored = self._preload_restore_info(
+            {'preload-dispvm-max': '1'}, calls)
+        with self.assertRaisesRegex(qubesadmin.exc.QubesException,
+                'Error extracting data'):
+            self._restore_do_preload(restore_info,
+                restore_data=mock.Mock(
+                    side_effect=qubesadmin.exc.QubesException('extract')))
+        self.assertEqual(calls, [])
+        self.assertNotIn('preload-dispvm-max', restored.features)
+
     def run_extract_worker(self, files, handlers):
         queue = multiprocessing.Queue()
         for name, data in files:
