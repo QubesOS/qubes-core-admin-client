@@ -2352,6 +2352,186 @@ qubes-template-fedora-32|0|4.1|20200101|qubes-templates-itl|1048576|2020-01-23 0
         ])
         self.assertAllCalled()
 
+    @staticmethod
+    def _write_repo_file(path):
+        with open(path, 'w', encoding='utf-8') as repo_f:
+            repo_f.write('''[qubes-templates-itl]
+name = Qubes Templates repository
+enabled = 1
+gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-templates-itl
+
+[qubes-templates-community]
+name = Qubes Community Templates repository
+enabled = 0
+gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-templates-community
+
+[qubes-templates-itl-testing]
+name = Qubes Templates repository (testing)
+enabled = 0
+gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-templates-itl-testing
+''')
+
+    def _repoquery_with_repo_files(self, reponame, repos, repo_files):
+        args = argparse.Namespace(
+            updatevm='test-vm',
+            releasever='4.3',
+            repo_files=repo_files,
+            repos=repos,
+        )
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_service_calls[
+                ('test-vm', 'qubes.TemplateSearch')] = \
+            (f'qubes-template-fedora-42|0|4.3.0|20261201|{reponame}|'
+             '1024|2026-12-01 00:00|GPL|https://example.org|Fedora|'
+             'Desc|\n').encode('ascii')
+        return qubesadmin.tools.qvm_template.qrexec_repoquery(
+            args, self.app, 'qubes-template-fedora-42')
+
+    def _repoquery_with_repo_file(self, reponame, repos):
+        with tempfile.NamedTemporaryFile(suffix='.repo') as repo_f:
+            self._write_repo_file(repo_f.name)
+            return self._repoquery_with_repo_files(
+                reponame, repos, [repo_f.name])
+
+    def test_127_repoquery_disabled_repo_rejected(self):
+        with self.assertRaisesRegex(ConnectionError,
+                "repository 'qubes-templates-community' is not enabled"):
+            self._repoquery_with_repo_file('qubes-templates-community', [])
+        self.assertAllCalled()
+
+    def test_128_repoquery_excluded_repo_rejected(self):
+        with self.subTest('disablerepo'):
+            with self.assertRaisesRegex(ConnectionError,
+                    "repository 'qubes-templates-itl' is not enabled"):
+                self._repoquery_with_repo_file(
+                    'qubes-templates-itl',
+                    [('disablerepo', 'qubes-templates-itl')])
+            self.assertAllCalled()
+        with self.subTest('repoid'):
+            with self.assertRaisesRegex(ConnectionError,
+                    "repository 'qubes-templates-itl' is not enabled"):
+                self._repoquery_with_repo_file(
+                    'qubes-templates-itl',
+                    [('repoid', 'qubes-templates-community')])
+            self.assertAllCalled()
+
+    def test_129_repoquery_unknown_repo_rejected(self):
+        with self.assertRaisesRegex(ConnectionError,
+                "repository 'unknown-repo' is not enabled"):
+            self._repoquery_with_repo_file('unknown-repo', [])
+        self.assertAllCalled()
+        with self.assertRaisesRegex(ConnectionError,
+                "repository 'Qubes-Templates-Itl' is not enabled"):
+            self._repoquery_with_repo_file('Qubes-Templates-Itl', [])
+        self.assertAllCalled()
+        with self.assertRaisesRegex(ConnectionError,
+                "unexpected data format"):
+            self._repoquery_with_repo_file('qubes-templates-*', [])
+        self.assertAllCalled()
+
+    def test_129_b_repoquery_comma_separated_options(self):
+        with self.subTest('disablerepo'):
+            with self.assertRaisesRegex(ConnectionError,
+                    "repository 'qubes-templates-community' is not enabled"):
+                self._repoquery_with_repo_file(
+                    'qubes-templates-community',
+                    [('disablerepo',
+                      'qubes-templates-itl,qubes-templates-community')])
+            self.assertAllCalled()
+        with self.subTest('enablerepo'):
+            res = self._repoquery_with_repo_file(
+                'qubes-templates-community',
+                [('enablerepo',
+                  'qubes-templates-community,qubes-templates-itl-testing')])
+            self.assertEqual([entry.reponame for entry in res],
+                             ['qubes-templates-community'])
+            self.assertAllCalled()
+        with self.subTest('repoid'):
+            res = self._repoquery_with_repo_file(
+                'qubes-templates-community',
+                [('repoid',
+                  'qubes-templates-itl,qubes-templates-community')])
+            self.assertEqual([entry.reponame for entry in res],
+                             ['qubes-templates-community'])
+            self.assertAllCalled()
+
+    def test_129_c_repoquery_repoid_with_disablerepo_rejected(self):
+        for repos in (
+                [('repoid', 'qubes-templates-*'),
+                 ('disablerepo', 'qubes-templates-community')],
+                [('disablerepo', 'qubes-templates-community'),
+                 ('repoid', 'qubes-templates-*')]):
+            with self.subTest(repos):
+                with self.assertRaisesRegex(ConnectionError,
+                        "repository 'qubes-templates-community' "
+                        "is not enabled"):
+                    self._repoquery_with_repo_file(
+                        'qubes-templates-community', repos)
+                self.assertAllCalled()
+
+    def test_129_d_repoquery_repoid_with_enablerepo_accepted(self):
+        res = self._repoquery_with_repo_file(
+            'qubes-templates-community',
+            [('repoid', 'qubes-templates-itl'),
+             ('enablerepo', 'qubes-templates-community')])
+        self.assertEqual([entry.reponame for entry in res],
+                         ['qubes-templates-community'])
+        self.assertAllCalled()
+
+    def test_129_e_repoquery_empty_repo_files_rejected(self):
+        with self.assertRaisesRegex(ConnectionError,
+                "repository 'qubes-templates-itl' is not enabled"):
+            self._repoquery_with_repo_files(
+                'qubes-templates-itl', [], [])
+        self.assertAllCalled()
+
+    def test_129_f_repoquery_enabled_repo_accepted(self):
+        res = self._repoquery_with_repo_file('qubes-templates-itl', [])
+        self.assertEqual([entry.reponame for entry in res],
+                         ['qubes-templates-itl'])
+        self.assertAllCalled()
+        with self.subTest('enablerepo'):
+            res = self._repoquery_with_repo_file(
+                'qubes-templates-community',
+                [('enablerepo', 'qubes-templates-community')])
+            self.assertEqual([entry.reponame for entry in res],
+                             ['qubes-templates-community'])
+            self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_template.verify_rpm')
+    @mock.patch('qubesadmin.tools.qvm_template.qrexec_download')
+    def test_129_g_download_disabled_repo_key_not_imported(
+            self, mock_qrexec, mock_verify):
+        with tempfile.NamedTemporaryFile(suffix='.repo') as repo_f:
+            self._write_repo_file(repo_f.name)
+            args = argparse.Namespace(
+                updatevm='test-vm',
+                releasever='4.3',
+                repo_files=[repo_f.name],
+                repos=[('disablerepo', 'qubes-templates-community'),
+                       ('repoid', 'qubes-templates-itl')],
+                keyring='/tmp/keyring.gpg',
+                nogpgcheck=False,
+                retries=1,
+                downloaddir='/tmp',
+                templates=['fedora-42'],
+                quiet=True,
+            )
+            self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+                b'0\x00test-vm class=TemplateVM state=Halted\n'
+            self.app.expected_service_calls[
+                    ('test-vm', 'qubes.TemplateSearch')] = \
+                b'qubes-template-fedora-42|0|4.3.0|20261201|' \
+                b'qubes-templates-community|1024|2026-12-01 00:00|GPL|' \
+                b'https://example.org|Fedora|Desc|\n'
+            with self.assertRaisesRegex(ConnectionError,
+                    "repository 'qubes-templates-community' is not enabled"):
+                qubesadmin.tools.qvm_template.download(args, self.app)
+            self.assertEqual(mock_qrexec.mock_calls, [])
+            self.assertEqual(mock_verify.mock_calls, [])
+            self.assertAllCalled()
+
     @mock.patch('qubesadmin.tools.qvm_template.qrexec_repoquery')
     def test_130_get_dl_list_latest_success(self, mock_query):
         mock_query.return_value = [
@@ -5398,6 +5578,48 @@ gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-pri
                     '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
             })
             self.assertAllCalled()
+
+    def test_220_get_keys_for_repos_releasever_braces(self):
+        with tempfile.NamedTemporaryFile(suffix='.repo') as repo_f:
+            with open(repo_f.name, 'w', encoding='utf-8') as repo_fh:
+                repo_fh.write(
+                    '[qubes-templates-itl]\nenabled = 1\n'
+                    'gpgkey = file:///etc/qubes/repo-templates/keys/'
+                    'RPM-GPG-KEY-qubes-${releasever}-templates-itl\n')
+            keys = qubesadmin.tools.qvm_template.get_keys_for_repos(
+                [repo_f.name], '4.3')
+        self.assertEqual(keys, {
+            'qubes-templates-itl': '/etc/qubes/repo-templates/keys/'
+                'RPM-GPG-KEY-qubes-4.3-templates-itl'
+        })
+
+    def test_220_get_keys_for_repos_percent_encoded_path(self):
+        with tempfile.NamedTemporaryFile(suffix='.repo') as repo_f:
+            with open(repo_f.name, 'w', encoding='utf-8') as repo_fh:
+                repo_fh.write(
+                    '[qubes-templates-itl]\nenabled = 1\n'
+                    'gpgkey = file:///etc/qubes/repo-templates/keys/'
+                    'my%20key.asc\n')
+            keys = qubesadmin.tools.qvm_template.get_keys_for_repos(
+                [repo_f.name], '4.3')
+        self.assertEqual(keys, {
+            'qubes-templates-itl':
+                '/etc/qubes/repo-templates/keys/my%20key.asc'
+        })
+
+    def test_220_get_enabled_repos_options(self):
+        with tempfile.NamedTemporaryFile(suffix='.repo') as repo_f:
+            self._write_repo_file(repo_f.name)
+            get_enabled = qubesadmin.tools.qvm_template.get_enabled_repos
+            self.assertEqual(
+                get_enabled([repo_f.name], [('enablerepo', '*'),
+                    ('disablerepo', '*community*,*testing*')]),
+                {'qubes-templates-itl'})
+            self.assertEqual(
+                get_enabled([repo_f.name], [('enablerepo',
+                    'qubes-templates-community qubes-templates-itl-testing')]),
+                {'qubes-templates-itl', 'qubes-templates-community',
+                 'qubes-templates-itl-testing'})
 
     @mock.patch('os.rename')
     @mock.patch('os.makedirs')
