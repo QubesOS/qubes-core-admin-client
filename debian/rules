@@ -20,5 +20,9 @@ override_dh_auto_install:
 	install -m 0644 doc/_build/man/* debian/tmp/usr/share/man/man1/
 	mv debian/python3-qubesadmin/usr/bin/* debian/tmp/usr/bin/
 
+override_dh_install:
+	dh_install -pqubes-core-admin-client -Xqvm-backup-restore
+	dh_install --remaining-packages
+
 override_dh_missing:
 	dh_missing --fail-missing

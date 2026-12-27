@@ -141,7 +141,8 @@ Options
     - dom0 home directory (desktop environment settings)
     - PCI devices assignments
 
-  This operation requires `qubes-core-admin-client` package in the DisposableVM
+  This operation requires `qubes-core-admin-client-backup-restore` package in the
+  DisposableVM
 
 .. option:: --auto-close
 
