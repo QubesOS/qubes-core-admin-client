@@ -21,8 +21,30 @@
 '''Qubes backup'''
 import collections
 import io
+import re
 
+from qubesadmin.exc import QubesValueError
 from qubesadmin.vm import QubesVM
+
+# backup-path is a relative directory name inside the backup archive, as
+# written by Qubes backup: vm<qid>, dom0-home, or the legacy R2/R3 layout.
+# Reject anything else (leading dash, absolute path, '..', control chars).
+# A subcomponent must start with an alphanumeric or '_' so '.' and '..'
+# and names starting with '-' are rejected.
+_subcomponent = r'[A-Za-z0-9_][A-Za-z0-9_.-]*'
+_backup_path_re = re.compile(
+    r'(?:vm[0-9]+|dom0-home(?:/' + _subcomponent + r')?|'
+    r'(?:appvms|servicevms|vm-templates)/' + _subcomponent + r')/?')
+
+
+def validate_backup_path(backup_path: str | None) -> str | None:
+    '''Validate *backup_path* from qubes.xml, raise QubesValueError if bad'''
+    if backup_path is None:
+        return None
+    if not isinstance(backup_path, str) or not _backup_path_re.fullmatch(
+            backup_path):
+        raise QubesValueError('Invalid backup-path: {!r}'.format(backup_path))
+    return backup_path
 
 
 class BackupApp:

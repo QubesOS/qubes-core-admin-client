@@ -30,6 +30,7 @@ from lxml.etree import _Element
 
 from qubesadmin.firewall import Rule, Action, Proto, DstHost, SpecialTarget
 import qubesadmin.backup
+from qubesadmin.backup import validate_backup_path
 from qubesadmin.vm import QubesVM
 
 service_to_feature = {
@@ -278,7 +279,8 @@ class Core2Qubes(qubesadmin.backup.BackupApp):
                 vm.klass = "AppVM"
 
         vm.backup_content = element.get('backup_content', False) == 'True'
-        vm.backup_path = element.get('backup_path', None)
+        vm.backup_path = validate_backup_path(
+            element.get('backup_path', None))
         vm.size = element.get('backup_size', 0)
 
         if vm.klass == 'AdminVM':

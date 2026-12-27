@@ -30,6 +30,7 @@ import qubesadmin.backup
 import qubesadmin.firewall
 from qubesadmin import utils
 from qubesadmin.vm import QubesVM
+from qubesadmin.backup import validate_backup_path
 
 
 class Core3VM(qubesadmin.backup.BackupVM):
@@ -152,7 +153,8 @@ class Core3Qubes(qubesadmin.backup.BackupApp):
         vm.properties.pop('qid', None)
 
         if vm.features.pop('backup-content', False):
-            vm.backup_path = vm.features.pop('backup-path', None)
+            vm.backup_path = validate_backup_path(
+                vm.features.pop('backup-path', None))
             vm.size = vm.features.pop('backup-size', 0)
             # backup-size can be too low; the data can't exceed the volume sizes
             vm.max_size = sum(

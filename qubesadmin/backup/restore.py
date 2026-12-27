@@ -36,6 +36,7 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -474,6 +475,24 @@ class ExtractWorker3(Process):
             self.log.exception('ERROR')
             raise
 
+    def _open_dir(self, parts: list[str]) -> int:
+        '''Open the directory *parts* under :py:attr:`base_dir` without
+        following symlinks, return its file descriptor'''
+        dir_fd = os.open(self.base_dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in parts:
+                if part in ('', '.', '..'):
+                    raise OSError(errno.EINVAL, 'Invalid path component')
+                next_fd = os.open(part,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=dir_fd)
+                os.close(dir_fd)
+                dir_fd = next_fd
+        except BaseException:
+            os.close(dir_fd)
+            raise
+        return dir_fd
+
     def handle_dir(self, dirname: str) -> None:
         ''' Relocate files in given director when it's already extracted
 
@@ -484,17 +503,46 @@ class ExtractWorker3(Process):
         for fname, data_func in self.handlers.items():
             if not fname.startswith(dirname + '/'):
                 continue
-            if not os.path.exists(fname):
+            leaf = fname.rsplit('/', 1)[1]
+            fd = None
+            try:
+                parent_fd = self._open_dir(fname.split('/')[:-1])
+                try:
+                    fd = os.open(leaf,
+                        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                        dir_fd=parent_fd)
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        self.log.error(
+                            'Refusing non-regular file %s', fname)
+                        self.extract_failed = True
+                        continue
+                    fcntl.fcntl(fd, fcntl.F_SETFL,
+                        fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+                    with os.fdopen(fd, 'rb') as input_file:
+                        fd = None
+                        data_func_kwargs = {}
+                        if 'file_size' in inspect.getfullargspec(
+                                data_func).kwonlyargs:
+                            data_func_kwargs['file_size'] = \
+                                os.fstat(input_file.fileno()).st_size
+                        data_func(input_file, **data_func_kwargs)
+                    os.unlink(leaf, dir_fd=parent_fd)
+                finally:
+                    if fd is not None:
+                        os.close(fd)
+                    os.close(parent_fd)
+            except FileNotFoundError:
                 # for example firewall.xml
                 continue
-            with open(fname, 'rb') as input_file:
-                data_func_kwargs = {}
-                if 'file_size' in inspect.getfullargspec(data_func).kwonlyargs:
-                    data_func_kwargs['file_size'] = \
-                        os.stat(input_file.fileno()).st_size
-                data_func(input_file, **data_func_kwargs)
-            os.unlink(fname)
-        shutil.rmtree(dirname)
+            except OSError as err:
+                self.log.error('Failed to open %s: %s', fname, err)
+                self.extract_failed = True
+        try:
+            os.close(self._open_dir(dirname.split('/')))
+            shutil.rmtree(os.path.join(self.base_dir, dirname))
+        except OSError as err:
+            self.log.error('Refusing to remove %s: %s', dirname, err)
+            self.extract_failed = True
 
     def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
         '''Cleanup running :py:attr:`tar2_process`
@@ -668,8 +716,7 @@ class ExtractWorker3(Process):
                             any(x.startswith(os.path.dirname(inner_name) + '/')
                             for x in self.handlers)):
                         tar2_cmdline = ['tar',
-                            '-%s' % ("t" if self.verify_only else "x"),
-                            inner_name]
+                            '-%s' % ("t" if self.verify_only else "x")]
                     else:
                         # ignore this directory
                         tar2_cmdline = None
@@ -679,8 +726,7 @@ class ExtractWorker3(Process):
 
                 elif inner_name in self.handlers:
                     tar2_cmdline = ['tar',
-                        '-%svvO' % ("t" if self.verify_only else "x"),
-                        inner_name]
+                        '-%svvO' % ("t" if self.verify_only else "x")]
                     redirect_stdout = subprocess.PIPE
                 else:
                     # no handlers for this file, ignore it
@@ -691,7 +737,6 @@ class ExtractWorker3(Process):
                     os.remove(filename)
                     continue
 
-                tar_compress_cmd = None
                 if self.compressed:
                     if self.compression_filter:
                         tar_compress_cmd = self.compression_filter
@@ -701,8 +746,10 @@ class ExtractWorker3(Process):
                         # Replaces 'cat' for compressed dom0-home!
                         tar2_cmdline = [tar_compress_cmd, "-d"]
                     else:
-                        tar2_cmdline.insert(-1, "--use-compress-program=%s " %
-                                            tar_compress_cmd)
+                        tar2_cmdline.append(
+                            "--use-compress-program=%s" % tar_compress_cmd)
+                if tar2_cmdline[0] == 'tar':
+                    tar2_cmdline.extend(['--', inner_name])
 
                 self.log.debug("Running command %s", str(tar2_cmdline))
                 # pylint: disable=consider-using-with
@@ -1069,7 +1116,7 @@ class BackupRestore:
                             '--checkpoint=10000',
                             '--checkpoint-action=exec=' + checkpoint_command,
                             '--occurrence=1',
-                            '-C', self.tmpdir] + filelist
+                            '-C', self.tmpdir, '--'] + filelist
 
         tar1_env = os.environ.copy()
         tar1_env['UPDATES_MAX_BYTES'] = str(limit_bytes)
