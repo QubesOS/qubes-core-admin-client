@@ -36,10 +36,10 @@ QUBES_DOC_URL = os.environ.get('READTHEDOCS_CANONICAL_URL', 'https://doc.qubes-o
 # ones.
 extensions = [
     'sphinx.ext.autodoc',
+    'sphinx.ext.coverage',
     'sphinx.ext.doctest',
     'sphinx.ext.intersphinx',
     'sphinx.ext.todo',
-    'sphinx.ext.coverage',
     'sphinx.ext.viewcode',
 ]
 
@@ -444,3 +444,21 @@ texinfo_documents = [
 # If true, do not generate a @detailmenu in the "Top" node's menu.
 #
 # texinfo_no_detailmenu = False
+
+# -- -- Options for the nitpicky mode ------------------------------------------
+
+nitpicky = True
+nitpick_ignore = [
+    ("py:class", "Logger"),
+    ("py:class", "argparse._HelpAction"),
+    ("py:class", "argparse._MutuallyExclusiveGroup"),
+    ("py:class", "argparse._SubParsersAction"),
+    ("py:class", "docutils.nodes.SparseNodeVisitor"),
+    ("py:class", "lxml.etree._Element"),
+    ("py:class", "multiprocessing.context.BaseContext.Queue"),
+    ("py:class", "qubesadmin.base.T"),
+    ("py:class", "qubesadmin.features.T"),
+    ("py:class", "rpm.hdr"),
+    ("py:class", "unittest.case.TestCase"),
+    ("py:obj", "qubesadmin.base.T"),
+]
