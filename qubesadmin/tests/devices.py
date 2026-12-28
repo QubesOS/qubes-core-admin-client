@@ -27,7 +27,7 @@ import qubesadmin.device_protocol
 
 from qubesadmin.device_protocol import (
     DeviceAssignment, DeviceInfo, UnknownDevice,
-    AssignmentMode)
+    AssignmentMode, DeviceInterface, Port, VirtualDevice)
 from qubesadmin.events import EventsDispatcher
 
 serialized_test_device = (
@@ -115,6 +115,48 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
         self.assertEqual(dev.data, {})
         self.assertEqual(str(dev.port), 'test-vm:dev2')
         self.assertAllCalled()
+
+    def test_012_quoted_values(self):
+        # ' and \ are backslash-escaped; a lone \ is kept as is
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Available', None, None)] = (
+            b"0\0dev1 port_id='dev1' devclass='test' backend_domain='test-vm'"
+            rb""" vendor='itl' manufacturer='x\' _vendor=' product='a\b'"""
+            rb""" name='self=' serial='y\\\' _interfaces='"""
+            b" interfaces='u030101'\n")
+        dev = self.vm.devices['test']['dev1']
+        self.assertEqual(dev.vendor, 'itl')
+        self.assertEqual(dev.manufacturer, "x' _vendor=")
+        self.assertEqual(dev.product, 'a\\b')
+        self.assertEqual(dev.name, 'self=')
+        self.assertEqual(dev.serial, "y\\' _interfaces=")
+        self.assertEqual(dev.interfaces, [DeviceInterface('u030101')])
+        self.assertEqual(dev.data, {})
+        self.assertAllCalled()
+
+    def test_013_unterminated_value(self):
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.device.test.Available', None, None)] = \
+            b"0\0dev1 port_id='dev1' devclass='test' name='abc\n"
+        self.assertIsInstance(self.vm.devices['test']['dev1'], UnknownDevice)
+        self.assertAllCalled()
+
+    def test_014_quoted_option_roundtrip(self):
+        device = VirtualDevice(Port(self.vm, 'dev1', 'test'))
+        assignment = DeviceAssignment(device, options={'opt': "a\\' _b="})
+        actual = DeviceAssignment.deserialize(assignment.serialize(), device)
+        self.assertEqual(actual.options, assignment.options)
+
+    def test_015_backslashes_without_escaping(self):
+        serializer = qubesadmin.device_protocol.DeviceSerializer
+        self.assertEqual(serializer.serialize_str('a\\b'), "'a\\b'")
+        # from a sender that does not escape them: a pair is read as one, and
+        # a trailing one is rejected
+        wire = rb"name='a\\b' serial='1'"
+        properties, _ = serializer.unpack_properties(wire)
+        self.assertEqual(properties['name'], 'a\\b')
+        with self.assertRaises(qubesadmin.device_protocol.ProtocolError):
+            serializer.unpack_properties(b"name='abc\\' serial='1'")
 
     def test_020_attach(self):
         self.app.expected_calls[
