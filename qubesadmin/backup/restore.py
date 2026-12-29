@@ -285,7 +285,8 @@ def launch_proc_with_pty(args: list[str], stdin: int | None=None,
     return p, open(pty_master, 'wb+', buffering=0)
 
 def launch_scrypt(action: str, input_name: str, output_name: str,
-                  passphrase: str) -> Popen:
+                  passphrase: str, stdin: int | None=None,
+                  stdout: int | None=None) -> Popen:
     '''
     Launch 'scrypt' process, pass passphrase to it and return
     subprocess.Popen object.
@@ -294,12 +295,21 @@ def launch_scrypt(action: str, input_name: str, output_name: str,
     :param input_name: input path or '-' for stdin
     :param output_name: output path or '-' for stdout
     :param passphrase: passphrase
+    :param stdin: file descriptor to read the input from, instead of a pipe;
+        only if *input_name* is '-'
+    :param stdout: file descriptor to write the output to, instead of a pipe;
+        only if *output_name* is '-'
     :return: subprocess.Popen object
     '''
-    command_line = ['scrypt', action, '-f', input_name, output_name]
+    command_line = ['scrypt', action, '-f', input_name]
+    if output_name != '-':
+        # scrypt writes to stdout when the output file is not given
+        command_line.append(output_name)
     (p, pty) = launch_proc_with_pty(command_line,
-        stdin=subprocess.PIPE if input_name == '-' else None,
-        stdout=subprocess.PIPE if output_name == '-' else None,
+        stdin=(subprocess.PIPE if stdin is None else stdin)
+        if input_name == '-' else None,
+        stdout=(subprocess.PIPE if stdout is None else stdout)
+        if output_name == '-' else None,
         stderr=subprocess.PIPE,
         echo=False)
     if action == 'enc':
@@ -1065,7 +1075,7 @@ class BackupRestore:
                 .format(self.tmpdir, 500 * 1024 * 1024 // block_size)
 
             tar1_command = ['tar',
-                            '-ixv',
+                            '-ixvk',
                             '--checkpoint=10000',
                             '--checkpoint-action=exec=' + checkpoint_command,
                             '--occurrence=1',
@@ -1195,6 +1205,32 @@ class BackupRestore:
             "Is the passphrase correct?".
             format(filename, load_hmac(hmac_stdout.decode('ascii'))))
 
+    def _open_in_tmpdir(self, name: str, flags: int) -> int:
+        '''Open a file under :py:attr:`tmpdir` without following symlinks
+
+        Like the unpacker, walk down from :py:attr:`tmpdir` one component at
+        a time and refuse a symlink, ``.``, ``..`` or an empty component
+        anywhere in *name*, because the archive controls the names and links.
+        Usable as the *opener* of :py:func:`open`.
+
+        :param name: file name, relative to :py:attr:`tmpdir`
+        :param flags: flags for :py:func:`os.open`
+        :return: file descriptor
+        '''
+        *dirs, leaf = name.split('/')
+        if any(part in ('', '.', '..') for part in dirs + [leaf]):
+            raise QubesException('Invalid file name: {!r}'.format(name))
+        dir_fd = os.open(self.tmpdir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for part in dirs:
+                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY
+                                  | os.O_NOFOLLOW, dir_fd=dir_fd)
+                os.close(dir_fd)
+                dir_fd = next_fd
+            return os.open(leaf, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+
     def _verify_and_decrypt(self, filename: str,
                             output: str | None=None) -> str:
         '''Handle scrypt-wrapped file
@@ -1211,10 +1247,8 @@ class BackupRestore:
         assert filename.endswith('.enc') or filename.endswith('.hmac')
         fullname = os.path.join(self.tmpdir, filename)
         (origname, _) = os.path.splitext(filename)
-        if output:
-            fulloutput = os.path.join(self.tmpdir, output)
-        else:
-            fulloutput = os.path.join(self.tmpdir, origname)
+        output = output or origname
+        fulloutput = os.path.join(self.tmpdir, output)
         if origname == HEADER_FILENAME:
             passphrase = '{filename}!{passphrase}'.format(
                 filename=origname,
@@ -1225,7 +1259,12 @@ class BackupRestore:
                 filename=origname,
                 passphrase=self.passphrase)
         try:
-            p = launch_scrypt('dec', fullname, fulloutput, passphrase)
+            # never read or write through a symlink or over a file from the
+            # archive, scrypt only gets the descriptors
+            with open(filename, 'rb', opener=self._open_in_tmpdir) as f_in, \
+                    open(output, 'xb', opener=self._open_in_tmpdir) as f_out:
+                p = launch_scrypt('dec', '-', '-', passphrase,
+                                  stdin=f_in.fileno(), stdout=f_out.fileno())
         except OSError as err:
             raise QubesException('failed to decrypt {}: {!s}'.format(
                 fullname, err))
@@ -1556,8 +1595,9 @@ class BackupRestore:
                 else:
                     # _verify_and_decrypt will write output to a file with
                     # '.enc' extension cut off. This is safe because:
-                    # - `scrypt` tool will override output, so if the file was
-                    # already there (received from the VM), it will be removed
+                    # - the output is created exclusively, so decryption fails
+                    # if the file was already there (received from the VM or
+                    # extracted from a local archive), even as a symlink
                     # - incoming archive extraction will refuse to override
                     # existing file, so if `scrypt` already created one,
                     # it can not be manipulated by the VM
