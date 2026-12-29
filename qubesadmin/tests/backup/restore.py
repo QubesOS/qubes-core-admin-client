@@ -21,8 +21,11 @@ import functools
 import io
 import multiprocessing
 import os
+import shutil
+import subprocess
 import tarfile
 import tempfile
+import unittest
 from unittest import mock
 
 import qubesadmin.exc
@@ -168,3 +171,96 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
             [('dom0-home/user.000', tar_archive('user/file', b'data'))],
             {'dom0-home/user': import_and_fail})
         self.assertEqual(exitcode, 1)
+
+    def encrypt_chunk(self, chunk, dest):
+        """Encrypt a chunk named *chunk* to the file *dest*"""
+        tmp, backup_id = self.restore.tmpdir, 'id'
+        with open(tmp + '/plain', 'wb') as plain:
+            plain.write(tar_archive('vm1/notes', b'new data'))
+        subprocess.run(['scrypt', 'enc', '-P', '-t', '0.1', tmp + '/plain',
+            dest], input=f'{backup_id}!{chunk}!qubes'.encode(),
+            check=True, capture_output=True)
+        self.restore.header_data.backup_id = backup_id
+
+    def restore_local_archive(self, verify_only, symlink_to=None):
+        """Restore a local v4 backup with one chunk; the archive has a
+        symlink to *symlink_to* instead of the decrypted chunk, if given"""
+        tmp, chunk = self.restore.tmpdir, 'vm1/notes.000'
+        self.encrypt_chunk(chunk, tmp + '/plain.enc')
+        with tarfile.open(tmp + '/backup.bin', 'w') as archive:
+            archive.add(tmp + '/plain.enc', chunk + '.enc')
+            if symlink_to:
+                link = tarfile.TarInfo(chunk)
+                link.type, link.linkname = tarfile.SYMTYPE, symlink_to
+                archive.addfile(link)
+        self.restore.backup_location = tmp + '/backup.bin'
+        self.restore.header_data.hmac_algorithm = 'scrypt'
+        self.restore.header_data.encrypted = True
+        self.restore.header_data.compressed = False
+        self.restore.header_data.compression_filter = 'gzip'
+        self.restore.options.verify_only = verify_only
+        real_verify = self.restore._verify_and_decrypt
+
+        def verify_after_extract(*args):
+            # let tar create the symlink before the chunk is decrypted
+            self.restore.processes_to_kill_on_cancel[-1].wait()
+            return real_verify(*args)
+
+        with mock.patch.object(self.restore, '_verify_and_decrypt',
+                verify_after_extract):
+            self.restore._restore_vm_data(['vm1/'], 0, 0, {'vm1/notes':
+                functools.partial(BackupRestore._save_qubes_xml,
+                    tmp + '/restored')})
+
+    @unittest.skipUnless(shutil.which('scrypt'), 'scrypt not installed')
+    def test_040_local_archive(self):
+        self.restore_local_archive(False)
+        with open(self.restore.tmpdir + '/restored', 'rb') as restored:
+            self.assertEqual(restored.read(), b'new data')
+
+    @unittest.skipUnless(shutil.which('scrypt'), 'scrypt not installed')
+    def test_041_local_archive_symlink(self):
+        base_tmpdir = self.restore.tmpdir
+        for verify_only in (True, False):
+            # tar -k keeps files from the previous run, so start afresh
+            self.restore.tmpdir = tempfile.mkdtemp(dir=base_tmpdir)
+            victim = self.restore.tmpdir + '/victim'
+            with open(victim, 'wb') as victim_file:
+                victim_file.write(b'original')
+            with self.assertRaises(qubesadmin.exc.QubesException):
+                self.restore_local_archive(verify_only, victim)
+            with open(victim, 'rb') as victim_file:
+                self.assertEqual(victim_file.read(), b'original')
+
+    @unittest.skipUnless(shutil.which('scrypt'), 'scrypt not installed')
+    def test_042_local_archive_dir_symlink(self):
+        tmp = self.restore.tmpdir
+        victim_dir = tmp + '/victim-dir'
+        os.mkdir(victim_dir)
+        self.encrypt_chunk('vm1/notes.000', victim_dir + '/notes.000.enc')
+        os.symlink(victim_dir, tmp + '/vm1')
+        with self.assertRaises(qubesadmin.exc.QubesException):
+            self.restore._verify_and_decrypt('vm1/notes.000.enc')
+        self.assertEqual(os.listdir(victim_dir), ['notes.000.enc'])
+        # the same chunk in a real directory is decrypted
+        os.unlink(tmp + '/vm1')
+        os.rename(victim_dir, tmp + '/vm1')
+        self.assertEqual(
+            self.restore._verify_and_decrypt('vm1/notes.000.enc'),
+            'vm1/notes.000')
+        self.assertEqual(os.listdir(tmp + '/vm1'), ['notes.000'])
+
+    @unittest.skipUnless(shutil.which('scrypt'), 'scrypt not installed')
+    def test_043_invalid_chunk_path(self):
+        # a valid chunk, encrypted for the name that is used to reach it
+        tmp = self.restore.tmpdir + '/restore'
+        os.makedirs(tmp + '/vm1')
+        self.restore.tmpdir = tmp
+        for name in ('vm1/../notes.000.enc', 'vm1/./notes.000.enc',
+                '../notes.000.enc', 'vm1//notes.000.enc', '/notes.000.enc'):
+            with self.subTest(name):
+                chunk = os.path.normpath(os.path.join(tmp, name.lstrip('/')))
+                self.encrypt_chunk(name[:-len('.enc')], chunk)
+                with self.assertRaises(qubesadmin.exc.QubesException):
+                    self.restore._verify_and_decrypt(name)
+                self.assertFalse(os.path.exists(chunk[:-len('.enc')]))
