@@ -38,6 +38,7 @@ import qubesadmin.exc
 import qubesadmin.tools
 import qubesadmin.vm
 from qubesadmin.tools import xcffibhelpers
+from qubesadmin.tools.kde_wayland import KdeWaylandWatcher
 
 # pylint: disable=wrong-import-position,wrong-import-order
 from Xlib import X, XK
@@ -458,23 +459,42 @@ class XWatcher:
             self.current_vm.keyboard_layout = new_property
             self.keyboard_layout.current_layout = new_property
 
-    def event_reader(self, callback):
-        """Poll for X events related to keyboard layout"""
-        try:
-            for event in iter(self.conn.poll_for_event, None):
-                if isinstance(event, xcffib.xproto.PropertyNotifyEvent):
-                    if event.atom == self.atom_xklavier:
-                        self.selected_layout = self.get_selected_layout()
-                    elif event.atom == self.atom_xkb_rules:
-                        self.keyboard_layout = KeyboardLayout(
-                            self.get_keyboard_layout()
-                        )
-                    else:
-                        continue
+    def handle_event(self, event):
+        """Handle an X keyboard layout change."""
+        if not isinstance(event, xcffib.xproto.PropertyNotifyEvent):
+            return
+        if event.atom == self.atom_xklavier:
+            self.selected_layout = self.get_selected_layout()
+        elif event.atom == self.atom_xkb_rules:
+            self.keyboard_layout = KeyboardLayout(self.get_keyboard_layout())
+        else:
+            return
 
-                    self.update_keyboard_layout()
+        self.update_keyboard_layout()
+
+
+def watch_display(loop, app, on_disconnect):
+    """Watch for display server exit even when KWin handles the layout."""
+    conn = xcffib.connect()
+    x_fd = conn.get_file_descriptor()
+    x_watcher = kde_watcher = None
+    if KdeWaylandWatcher.is_supported():
+        kde_watcher = KdeWaylandWatcher(app, loop)
+        kde_watcher.start()
+    else:
+        x_watcher = XWatcher(conn, app)
+        x_watcher.update_keyboard_layout()
+
+    def event_reader():
+        try:
+            for event in iter(conn.poll_for_event, None):
+                if x_watcher is not None:
+                    x_watcher.handle_event(event)
         except xcffib.ConnectionException:
-            callback()
+            on_disconnect()
+
+    loop.add_reader(x_fd, event_reader)
+    return x_fd, kde_watcher
 
 
 def get_monitor_layout():
@@ -1192,22 +1212,22 @@ def main():
                 signal.SIGHUP, launcher.send_monitor_layout_all
             )
 
+            x_fd = None
+            kde_watcher = None
             if "guivm" in enabled_services:
-                conn = xcffib.connect()
-                x_watcher = XWatcher(conn, args.app)
-                x_fd = conn.get_file_descriptor()
-                loop.add_reader(
-                    x_fd, x_watcher.event_reader, events_listener.cancel
+                x_fd, kde_watcher = watch_display(
+                    loop, args.app, events_listener.cancel
                 )
-                x_watcher.update_keyboard_layout()
 
             try:
                 loop.run_until_complete(events_listener)
             except asyncio.CancelledError:
                 pass
 
-            if "guivm" in enabled_services:
+            if x_fd is not None:
                 loop.remove_reader(x_fd)
+            if kde_watcher is not None:
+                kde_watcher.stop()
 
             loop.stop()
             loop.run_forever()
