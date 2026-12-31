@@ -241,9 +241,10 @@ def main(args=None, app=None):
             os.unlink(profile_path)
         print('\n')
 
+    result = 0
     if args.verify:
-        return verify_backup(args)
-    return 0
+        result = verify_backup(args)
+    return result
 
 
 def verify_backup(args):
