@@ -427,6 +427,17 @@ class TC_00_qvm_volume(qubesadmin.tests.QubesTestCase):
             '  200301010000\n')
         self.assertAllCalled()
 
+        self.app.expected_calls[
+            ('testvm', 'admin.vm.volume.ListSnapshots', 'private',
+             b'timestamps')] = b'0\x00snapshot=2026-09-04T13:34:36\n'
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            self.assertEqual(0, qubesadmin.tools.qvm_volume.main(
+                ['info', 'testvm:private', '--verbose'], app=self.app))
+        self.assertTrue(stdout.getvalue().endswith(
+            'List of available revisions (for revert):\n'
+            '  snapshot (2026-09-04 13:34:36 UTC)\n'))
+        self.assertAllCalled()
+
     def test_041_info_no_revisions(self):
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
             b'0\x00testvm class=AppVM state=Running\n'
@@ -512,6 +523,22 @@ class TC_00_qvm_volume(qubesadmin.tests.QubesTestCase):
             '200101010000\n'
             '200201010000\n'
             '200301010000\n')
+        self.assertAllCalled()
+
+    def test_043_info_revisions_verbose(self):
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\x00testvm class=AppVM state=Running\n'
+        self.app.expected_calls[
+            ('testvm', 'admin.vm.volume.List', None, None)] = \
+            b'0\x00private\n'
+        self.app.expected_calls[
+            ('testvm', 'admin.vm.volume.ListSnapshots', 'private',
+             b'timestamps')] = b'0\x00rev=1=2026-09-04T13:34:36\n'
+        with qubesadmin.tests.tools.StdoutBuffer() as stdout:
+            self.assertEqual(0, qubesadmin.tools.qvm_volume.main(
+                ['info', '--verbose', 'testvm:private', 'revisions'],
+                app=self.app))
+        self.assertEqual(stdout.getvalue(), 'rev=1 (2026-09-04 13:34:36 UTC)\n')
         self.assertAllCalled()
 
     def test_044_info_no_ephemeral(self):

@@ -290,6 +290,19 @@ class Volume:
         revisions = self._qubesd_call('ListSnapshots')
         return revisions.decode('ascii').splitlines()
 
+    @property
+    def revision_timestamps(self) -> dict[str, str | None]:
+        """Map revision IDs to ISO timestamps, if supported by qubesd."""
+        try:
+            data = self._qubesd_call('ListSnapshots', b'timestamps')
+        except (qubesadmin.exc.ProtocolError,
+                qubesadmin.exc.QubesDaemonAccessError):
+            # Older versions reject non-empty ListSnapshots payloads.
+            return dict.fromkeys(self.revisions)
+        # Revision IDs are opaque and can themselves contain '='.
+        return dict(line.rsplit('=', 1)
+                    for line in data.decode('ascii').splitlines())
+
     def revert(self, revision: str) -> None:
         """ Revert volume to previous revision
 

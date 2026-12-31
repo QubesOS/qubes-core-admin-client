@@ -70,7 +70,8 @@ info
 
 Show information about given volume - all properties and available revisions
 (for `revert` action). If specific property is given, only its value is printed.
-For list of revisions use `revisions` value.
+For list of revisions use `revisions` value. With **--verbose**, both forms
+show the UTC timestamp next to each revision ID when available.
 
 aliases: i
 

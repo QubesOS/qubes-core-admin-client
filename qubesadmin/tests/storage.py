@@ -133,6 +133,17 @@ class TestVMVolume(qubesadmin.tests.QubesTestCase):
         self.assertEqual(self.vol.revisions, [])
         self.assertAllCalled()
 
+    def test_023_revision_timestamps_legacy(self):
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.volume.ListSnapshots', 'volname',
+             b'timestamps')] = \
+            b'2\x00ProtocolError\x00\x00unexpected payload\x00'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.volume.ListSnapshots', 'volname', None)] = \
+            b'0\x00snap=1\n'
+        self.assertEqual(self.vol.revision_timestamps, {'snap=1': None})
+        self.assertAllCalled()
+
     def test_030_resize(self):
         self.expect_info()
         self.app.expected_calls[
