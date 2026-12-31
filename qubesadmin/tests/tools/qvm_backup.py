@@ -364,7 +364,8 @@ class TC_00_qvm_backup(qubesadmin.tests.QubesTestCase):
             ], app=self.app)
             self.assertEqual(ret, 0)
             mock_run.assert_called_once_with(
-                ['qvm-backup-restore', '--verify-only', '-p', pass_path, '/var/tmp'],
+                ['qvm-backup-restore', '--verify-only',
+                 '-p', pass_path, '/var/tmp'],
                 check=False)
         finally:
             if os.path.exists(profile_path):

@@ -242,22 +242,29 @@ def main(args=None, app=None):
         print('\n')
 
     if args.verify:
-        if not args.backup_location:
-            print(
-                "Backup verification requires a backup location.",
-                file=sys.stderr,
-            )
-            return 1
-        cmd = ["qvm-backup-restore", "--verify-only"]
-        if args.passphrase_file:
-            cmd.extend(["-p", args.passphrase_file])
-        cmd.append(args.backup_location)
-
-        result = subprocess.run(cmd, check=False)
-        if result.returncode != 0:
-            print("Backup verification failed.", file=sys.stderr)
-            return result.returncode
+        return verify_backup(args)
     return 0
+
+
+def verify_backup(args):
+    '''Verify backup after creation using qvm-backup-restore --verify-only.'''
+    if not args.backup_location:
+        print(
+            "Backup verification requires a backup location.",
+            file=sys.stderr,
+        )
+        return 1
+    cmd = ["qvm-backup-restore", "--verify-only"]
+    if args.passphrase_file:
+        cmd.extend(["-p", args.passphrase_file])
+    cmd.append(args.backup_location)
+
+    result = subprocess.run(cmd, check=False)
+    if result.returncode != 0:
+        print("Backup verification failed.", file=sys.stderr)
+        return result.returncode
+    return 0
+
 
 if __name__ == '__main__':
     sys.exit(main())
