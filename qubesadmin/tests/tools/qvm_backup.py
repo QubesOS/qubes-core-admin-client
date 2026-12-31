@@ -264,3 +264,110 @@ class TC_00_qvm_backup(qubesadmin.tests.QubesTestCase):
         with self.assertRaises(SystemExit):
             qvm_backup.main(['--profile', 'test-profile', '--compress'],
                 app=self.app)
+
+    @mock.patch('qubesadmin.tools.qvm_backup.subprocess.run')
+    @mock.patch('qubesadmin.tools.qvm_backup.backup_profile_dir', '/tmp')
+    @mock.patch('qubesadmin.tools.qvm_backup.input', create=True)
+    @mock.patch('getpass.getpass')
+    def test_016_main_verify_success(self, mock_getpass, mock_input, mock_run):
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        mock_input.return_value = 'y'
+        mock_getpass.return_value = 'some password'
+        mock_run.return_value = mock.Mock(returncode=0)
+        self.app.qubesd_connection_type = 'socket'
+        self.app.expected_calls[('dom0', 'admin.backup.Info', 'test-profile',
+                None)] = \
+            b'0\0backup summary'
+        self.app.expected_calls[('dom0', 'admin.backup.Execute', 'test-profile',
+                None)] = \
+            b'0\0'
+        profile_path = '/tmp/test-profile.conf'
+        try:
+            ret = qvm_backup.main(['--verify', '--save-profile',
+                'test-profile', '/var/tmp'],
+                app=self.app)
+            self.assertEqual(ret, 0)
+            mock_run.assert_called_once_with(
+                ['qvm-backup-restore', '--verify-only', '/var/tmp'],
+                check=False)
+        finally:
+            if os.path.exists(profile_path):
+                os.unlink(profile_path)
+
+    @mock.patch('qubesadmin.tools.qvm_backup.subprocess.run')
+    @mock.patch('qubesadmin.tools.qvm_backup.backup_profile_dir', '/tmp')
+    @mock.patch('qubesadmin.tools.qvm_backup.input', create=True)
+    @mock.patch('getpass.getpass')
+    def test_017_main_verify_failure(self, mock_getpass, mock_input, mock_run):
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        mock_input.return_value = 'y'
+        mock_getpass.return_value = 'some password'
+        mock_run.return_value = mock.Mock(returncode=2)
+        self.app.qubesd_connection_type = 'socket'
+        self.app.expected_calls[('dom0', 'admin.backup.Info', 'test-profile',
+                None)] = \
+            b'0\0backup summary'
+        self.app.expected_calls[('dom0', 'admin.backup.Execute', 'test-profile',
+                None)] = \
+            b'0\0'
+        profile_path = '/tmp/test-profile.conf'
+        try:
+            ret = qvm_backup.main(['--verify', '--save-profile',
+                'test-profile', '/var/tmp'],
+                app=self.app)
+            self.assertEqual(ret, 2)
+        finally:
+            if os.path.exists(profile_path):
+                os.unlink(profile_path)
+
+    @mock.patch('qubesadmin.tools.qvm_backup.subprocess.run')
+    @mock.patch('qubesadmin.tools.qvm_backup.input', create=True)
+    def test_018_main_verify_missing_location(self, mock_input, mock_run):
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        mock_input.return_value = 'y'
+        self.app.qubesd_connection_type = 'socket'
+        self.app.expected_calls[('dom0', 'admin.backup.Info', 'test-profile',
+                None)] = \
+            b'0\0backup summary'
+        self.app.expected_calls[('dom0', 'admin.backup.Execute', 'test-profile',
+                None)] = \
+            b'0\0'
+        ret = qvm_backup.main(['--verify', '--profile', 'test-profile'],
+            app=self.app)
+        self.assertEqual(ret, 1)
+        mock_run.assert_not_called()
+
+    @mock.patch('qubesadmin.tools.qvm_backup.subprocess.run')
+    @mock.patch('qubesadmin.tools.qvm_backup.backup_profile_dir', '/tmp')
+    @mock.patch('qubesadmin.tools.qvm_backup.input', create=True)
+    def test_019_main_verify_passphrase_file(self, mock_input, mock_run):
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        mock_input.return_value = 'y'
+        mock_run.return_value = mock.Mock(returncode=0)
+        self.app.qubesd_connection_type = 'socket'
+        self.app.expected_calls[('dom0', 'admin.backup.Info', 'test-profile',
+                None)] = \
+            b'0\0backup summary'
+        self.app.expected_calls[('dom0', 'admin.backup.Execute', 'test-profile',
+                None)] = \
+            b'0\0'
+        profile_path = '/tmp/test-profile.conf'
+        pass_path = '/tmp/test-passphrase.txt'
+        try:
+            with open(pass_path, 'w', encoding='utf-8') as f_pass:
+                f_pass.write('secret passphrase\n')
+            ret = qvm_backup.main([
+                '--verify',
+                '--passphrase-file', pass_path,
+                '--save-profile', 'test-profile',
+                '/var/tmp',
+            ], app=self.app)
+            self.assertEqual(ret, 0)
+            mock_run.assert_called_once_with(
+                ['qvm-backup-restore', '--verify-only', '-p', pass_path, '/var/tmp'],
+                check=False)
+        finally:
+            if os.path.exists(profile_path):
+                os.unlink(profile_path)
+            if os.path.exists(pass_path):
+                os.unlink(pass_path)
