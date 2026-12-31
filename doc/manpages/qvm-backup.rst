@@ -36,6 +36,12 @@ Options
 
    decrease verbosity
 
+.. option:: --verify
+
+   Verify the backup after creating it by running ``qvm-backup-restore
+   --verify-only``. If ``--passphrase-file`` is given, it is passed through
+   to ``qvm-backup-restore`` as ``-p``.
+
 .. option:: --exclude, -x
 
    Exclude the specified VM from the backup (may be repeated)

@@ -25,6 +25,7 @@ import functools
 import getpass
 import os
 import signal
+import subprocess
 import sys
 import yaml
 
@@ -39,6 +40,10 @@ parser = qubesadmin.tools.QubesArgumentParser()
 parser.add_argument("--yes", "-y", action="store_true",
     dest="yes", default=False,
     help="Do not ask for confirmation")
+
+parser.add_argument("--verify", action="store_true",
+    dest="verify", default=False,
+    help="Verify backup integrity after creating backup")
 
 parser.add_argument('--profile', action='store',
     help='Perform backup defined by a given profile')
@@ -228,7 +233,32 @@ def main(args=None, app=None):
         if args.profile is None and not args.save_profile:
             os.unlink(profile_path)
         print('\n')
+
+    result = 0
+    if args.verify:
+        result = verify_backup(args)
+    return result
+
+
+def verify_backup(args):
+    '''Verify backup after creation using qvm-backup-restore --verify-only.'''
+    if not args.backup_location:
+        print(
+            "Backup verification requires a backup location.",
+            file=sys.stderr,
+        )
+        return 1
+    cmd = ["qvm-backup-restore", "--verify-only"]
+    if args.passphrase_file:
+        cmd.extend(["-p", args.passphrase_file])
+    cmd.append(args.backup_location)
+
+    result = subprocess.run(cmd, check=False)
+    if result.returncode != 0:
+        print("Backup verification failed.", file=sys.stderr)
+        return result.returncode
     return 0
+
 
 if __name__ == '__main__':
     sys.exit(main())
