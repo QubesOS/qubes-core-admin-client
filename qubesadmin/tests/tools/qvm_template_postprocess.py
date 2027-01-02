@@ -463,6 +463,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
             mock_import_root_img, mock_import_appmenus):
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
             b'0\0test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
         self.app.add_new_vm = mock.Mock()
 
         self.app.expected_calls[
@@ -509,6 +511,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
             b'0\0test-vm class=TemplateVM state=Halted\n'
         self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
+        self.app.expected_calls[
             ('test-vm', 'admin.vm.property.Set', 'installed_by_rpm', b'True')] \
             = b'0\0'
         self.app.add_new_vm = mock.Mock()
@@ -540,6 +544,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
         """Shutdown timeout, then the qube halts before the kill: no error."""
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
             b'0\0test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
         self.app.add_new_vm = mock.Mock()
 
         self.app.expected_calls[

@@ -153,6 +153,39 @@ def reset_private_img(vm):
     vm.volumes['private'].clear_data()
 
 
+# Features that a template asks dom0 to set for it with qubes.FeaturesRequest
+# (qubes-core-admin: ext/core_features.py, windows.py, supported_features.py,
+# services.py; the Whonix extension). The reinstalled template asks for its own,
+# so none of the old ones can stay. Except anon-timezone: a template can only
+# switch it on, to hide the timezone from itself.
+REQUESTED_FEATURES = (
+    'gui', 'gui-emulated', 'no-monitor-layout', 'os', 'os-distribution',
+    'os-distribution-like', 'os-eol', 'os-version', 'qrexec',
+    'qubes-agent-version', 'qubes-firewall', 'rpc-clipboard',
+    'stubdom-qrexec', 'vmexec', 'whonix-gw', 'whonix-ws',
+)
+REQUESTED_FEATURE_PREFIXES = (
+    'boot-mode.', 'supported-feature.', 'supported-rpc.', 'supported-service.',
+)
+# A request sets these to one value only. An administrator can choose another
+# one (apparmor off, audio-model ac97, timezone 3600), and it stays.
+REQUESTED_FEATURE_VALUES = {
+    'apparmor': '1', 'audio-model': 'ich6', 'timezone': 'localtime',
+}
+
+
+def reset_requested_features(vm: qubesadmin.vm.QubesVM) -> None:
+    '''Remove features requested by the old template from dom0'''
+    for feature in list(vm.features):
+        if feature in REQUESTED_FEATURE_VALUES:
+            remove = vm.features[feature] == REQUESTED_FEATURE_VALUES[feature]
+        else:
+            remove = (feature in REQUESTED_FEATURES
+                      or feature.startswith(REQUESTED_FEATURE_PREFIXES))
+        if remove:
+            del vm.features[feature]
+
+
 def import_appmenus(vm, source_dir, skip_generate=True):
     """Import appmenus settings into VM object (later: GUI VM)
 
@@ -302,6 +335,8 @@ async def post_install(args):
     if not vm_created:
         vm.log.info('Clearing private volume')
         reset_private_img(vm)
+        vm.log.info('Clearing features requested by the template')
+        reset_requested_features(vm)
     vm.installed_by_rpm = not args.no_installed_by_rpm
     # do not generate actual menu entries, if post-install service will be
     # executed anyway

@@ -141,6 +141,16 @@ See Section `Template Spec`_ for an explanation of *TEMPLATESPEC*.
 
 Reinstall/downgrade/upgrade template packages.
 
+Features that a template can ask dom0 to set with ``qubes.FeaturesRequest``
+(for example boot modes, ``os``, ``gui`` and ``supported-*``) are removed,
+including ones that an administrator set by hand, with two exceptions.
+``anon-timezone`` is kept on purpose: removing it would expose the system
+timezone to the qube. ``apparmor``, ``audio-model`` and ``timezone`` are
+removed only when they have the value that such a request sets
+(``1``, ``ich6`` and ``localtime``), so other values stay. The new template
+requests its own features when its ``qubes.PostInstall`` service runs;
+``--skip-start`` skips that.
+
 See Section `Template Spec`_ for an explanation of *TEMPLATESPEC*.
 
 .. option:: -h, --help
