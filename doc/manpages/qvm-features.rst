@@ -128,7 +128,7 @@ List of known features
    If neither `gui` nor `gui-emulated` is set, emulated VGA is used (if
    applicable for given VM virtualization mode).
 
-   gui-\*, .. option:: gui-default-\*
+.. option:: gui-*, gui-default-*
 
    GUI daemon configuration. See `/etc/qubes/guid.conf` for a list of supported
    options.
@@ -139,6 +139,27 @@ List of known features
 
    To change a given GUI option globally, set the `gui-default-{option}` feature
    on the GuiVM for that qube.
+
+   A change takes effect when the GUI daemon of the qube is started again, for
+   example after restarting the qube.
+
+.. option:: gui-max-clipboard-size, gui-default-max-clipboard-size
+
+   Size limit for text in the global clipboard, in bytes, from 256 to 256000.
+   Use `qvm-copy` in the qube to transfer more.
+
+   Default: 64000
+
+   For example, to set the highest possible limit for all qubes with dom0 as
+   their GuiVM: `qvm-features dom0 gui-default-max-clipboard-size 256000`. The
+   same setting is in Qubes Global Config, tab Clipboard.
+
+.. option:: gui-max-clipboard-image-size, gui-default-max-clipboard-image-size
+
+   Size limit for an image in the global clipboard, in bytes of raw RGBA (4 bytes
+   per pixel), from 0 to 67108864. With 0, no image is accepted.
+
+   Default: 33554432, enough for a 4K screenshot
 
 .. option:: input-dom0-proxy
 
