@@ -251,6 +251,62 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
         qubesadmin.tools.qvm_template_postprocess.reset_private_img(vm)
         self.assertAllCalled()
 
+    def test_006_reset_requested_features(self):
+        requested = [
+            'gui', 'gui-emulated', 'no-monitor-layout', 'os',
+            'os-distribution', 'os-distribution-like', 'os-eol', 'os-version',
+            'qrexec', 'qubes-agent-version', 'qubes-firewall', 'rpc-clipboard',
+            'stubdom-qrexec', 'vmexec', 'whonix-gw', 'whonix-ws',
+            'boot-mode.kernelopts.debug', 'boot-mode.name.debug',
+            'boot-mode.default-user.debug', 'boot-mode.active',
+            'boot-mode.appvm-default', 'boot-mode.standalone-default',
+            'supported-feature.x', 'supported-rpc.qubes.Foo',
+            'supported-service.ssh']
+        # a request sets each of these to one value, and only that goes
+        requested_values = {
+            'apparmor': '1', 'audio-model': 'ich6', 'timezone': 'localtime'}
+        kept = ['service.clocksync', 'vm-config.key', 'template-name',
+            'gui-events-max-delay', 'anon-timezone']
+
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\0test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = \
+            '0\0{}\n'.format('\n'.join(
+                requested + list(requested_values) + kept)).encode()
+        for feature, value in requested_values.items():
+            self.app.expected_calls[
+                ('test-vm', 'admin.vm.feature.Get', feature, None)] = \
+                b'0\0' + value.encode()
+        for feature in requested + list(requested_values):
+            self.app.expected_calls[
+                ('test-vm', 'admin.vm.feature.Remove', feature, None)] = \
+                b'0\0'
+
+        vm = self.app.domains['test-vm']
+        qubesadmin.tools.qvm_template_postprocess.reset_requested_features(vm)
+        self.assertAllCalled()
+
+    def test_007_reset_requested_features_keeps_own_values(self):
+        """Other values than the one a request sets were chosen by the
+        administrator, and stay."""
+        own_values = {
+            'apparmor': '', 'audio-model': 'ac97', 'timezone': '3600'}
+
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\0test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = \
+            '0\0{}\n'.format('\n'.join(own_values)).encode()
+        for feature, value in own_values.items():
+            self.app.expected_calls[
+                ('test-vm', 'admin.vm.feature.Get', feature, None)] = \
+                b'0\0' + value.encode()
+
+        vm = self.app.domains['test-vm']
+        qubesadmin.tools.qvm_template_postprocess.reset_requested_features(vm)
+        self.assertAllCalled()
+
     def test_010_import_appmenus(self):
         default_menu_items = [
             'org.gnome.Terminal.desktop',
@@ -570,6 +626,49 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
             app=self.app)
         self.assertEqual(ret, 0)
         self.assertAllCalled()
+
+    @mock.patch('qubesadmin.tools.qvm_template_postprocess.import_appmenus')
+    @mock.patch('qubesadmin.tools.qvm_template_postprocess.import_root_img')
+    @mock.patch('qubesadmin.tools.qvm_template_postprocess.reset_private_img')
+    def test_024_post_install_reinstall_requested_features(
+            self, _mock_reset_private_img, _mock_import_root_img,
+            _mock_import_appmenus):
+        """The old template's requested features go before the new template
+        starts and before template.conf sets its own."""
+        with open(os.path.join(self.source_dir.name, 'template.conf'), 'w',
+                encoding="utf-8") as f_conf:
+            f_conf.write('gui=1\n')
+        requested = ['boot-mode.kernelopts.debug',
+            'boot-mode.default-user.debug', 'boot-mode.active', 'gui']
+        removals = [('test-vm', 'admin.vm.feature.Remove', feature, None)
+            for feature in requested]
+        start = ('test-vm', 'admin.vm.Start', None, None)
+        remove_gui = ('test-vm', 'admin.vm.feature.Remove', 'gui', None)
+        set_gui = ('test-vm', 'admin.vm.feature.Set', 'gui', b'1')
+
+        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+            b'0\0test-vm class=TemplateVM state=Halted\n'
+        self.app.expected_calls[
+            ('test-vm', 'admin.vm.feature.List', None, None)] = \
+            '0\0{}\nservice.clocksync\n'.format('\n'.join(requested)).encode()
+        for call in removals + [start, set_gui,
+                ('test-vm', 'admin.vm.property.Set', 'netvm', b''),
+                ('test-vm', 'admin.vm.property.Reset', 'netvm', None),
+                ('test-vm', 'admin.vm.property.Set', 'installed_by_rpm',
+                    b'True'),
+                ('test-vm', 'admin.vm.feature.Set', 'qrexec', b'1'),
+                ('test-vm', 'admin.vm.Shutdown', 'wait', None)]:
+            self.app.expected_calls[call] = b'0\0'
+
+        ret = qubesadmin.tools.qvm_template_postprocess.main([
+            '--really', 'post-install', 'test-vm', self.source_dir.name],
+            app=self.app)
+        self.assertEqual(ret, 0)
+        self.assertAllCalled()
+        calls = self.app.actual_calls
+        self.assertLess(max(calls.index(call) for call in removals),
+            calls.index(start))
+        self.assertLess(calls.index(remove_gui), calls.index(set_gui))
 
     def test_030_pre_remove(self):
         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
